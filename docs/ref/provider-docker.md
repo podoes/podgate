@@ -87,13 +87,13 @@ A container attached to the networks of two tenants is rejected: it must belong 
 
 ## Following the daemon
 
-The source starts an event stream, `GET /events` filtered to container `start`, `stop`, `die`, `health_status` and `destroy`, and lists the containers (`GET /containers/json`, then `GET /containers/<id>/json` for each). It lists again:
+The source starts an event stream, `GET /events` filtered to container `start`, `stop`, `die`, `health_status` and `destroy`, and network `connect` and `disconnect` (a container that moves between networks changes its address), and lists the containers (`GET /containers/json`, then `GET /containers/<id>/json` for each). It lists again:
 
 - 50 ms after a relevant event (events inside that window share one list);
 - when the stream (re)connects, because a change between the last list and the connect would otherwise wait;
 - every `resync_secs`.
 
-An event of another type, or another container action, does not cause a list. A stream that breaks reconnects with a backoff of 100 ms doubling to 5 s. The first state is sent only after a complete list succeeded.
+An event of another type, another container action, or another network action, does not cause a list. A stream that breaks reconnects with a backoff of 100 ms doubling to 5 s. The first state is sent only after a complete list succeeded.
 
 The provider's own debounce (`debounce_ms`) then coalesces the update with the other sources' before one push.
 
