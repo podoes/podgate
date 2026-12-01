@@ -246,6 +246,33 @@ async fn network_patterns_and_the_network_label_pick_the_address() {
 }
 
 #[tokio::test]
+async fn the_network_label_beats_listing_order_on_two_matching_networks() {
+    let docker = FakeDocker::start();
+    // podkit's shape: the environment network and the system network, both listed.
+    docker.add(
+        Ctr::new("app-1")
+            .network("podkit", "10.1.0.5")
+            .network("podkit-env-7", "10.7.0.5")
+            .labels(&[
+                ("podgate.enable", "true"),
+                ("podgate.host", "a.acme.test"),
+                ("podgate.port", "8080"),
+                ("traefik.docker.network", "podkit-env-7"),
+            ]),
+    );
+    let mut watcher = Watcher::start(&docker_config(
+        docker.path(),
+        "",
+        "network = [\"podkit\", \"podkit-env-*\"]",
+    ));
+    let state = watcher.wait_ids(&["app-1"]).await;
+    assert_eq!(
+        app_json(&state, "app-1")["revisions"][0]["services"][0]["servers"],
+        json!([{ "url": "http://10.7.0.5:8080" }])
+    );
+}
+
+#[tokio::test]
 async fn docker_labels_to_app() {
     let docker = FakeDocker::start();
     docker.add(
