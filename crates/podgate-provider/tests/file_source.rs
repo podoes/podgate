@@ -148,7 +148,9 @@ impl Watcher {
                         self.state = Some(state);
                         self.outage = None;
                     }
-                    UpdateBody::Outage(why) => self.outage = Some(why.to_string()),
+                    UpdateBody::Outage(why) | UpdateBody::Report(why) => {
+                        self.outage = Some(why.to_string())
+                    }
                 }
             }
         };
@@ -701,7 +703,7 @@ async fn file_source_through_engine() {
         loop {
             let reported = status
                 .borrow_and_update()
-                .outages
+                .reports
                 .get("files")
                 .is_some_and(|why| why.contains("b.json"));
             if reported {

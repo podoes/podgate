@@ -108,7 +108,9 @@ impl Run {
                         self.state = Some(state);
                         self.outage = None;
                     }
-                    UpdateBody::Outage(why) => self.outage = Some(why.to_string()),
+                    UpdateBody::Outage(why) | UpdateBody::Report(why) => {
+                        self.outage = Some(why.to_string())
+                    }
                 }
             }
         };

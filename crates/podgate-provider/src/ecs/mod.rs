@@ -561,7 +561,7 @@ impl Source for EcsSource {
                     }];
                     if let Some(report) = report {
                         warn!(source = %self.name, "{report}");
-                        outgoing.push(Update::outage(&self.name, report));
+                        outgoing.push(Update::report(&self.name, report));
                     }
                     outgoing
                 }

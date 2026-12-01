@@ -1301,7 +1301,7 @@ async fn settled(config: &Config, want: &[&str], reported: &[&str]) -> (State, S
             let update = rx.recv().await.expect("the source keeps running");
             match update.body {
                 UpdateBody::State(next) => state = Some(next),
-                UpdateBody::Outage(why) => report = why.to_string(),
+                UpdateBody::Outage(why) | UpdateBody::Report(why) => report = why.to_string(),
             }
         }
     })

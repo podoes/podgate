@@ -996,7 +996,7 @@ async fn next_state(
             match update.body {
                 UpdateBody::State(state) if done(&state) => return state,
                 UpdateBody::State(_) => {}
-                UpdateBody::Outage(why) => outages.push(why.to_string()),
+                UpdateBody::Outage(why) | UpdateBody::Report(why) => outages.push(why.to_string()),
             }
         }
     };

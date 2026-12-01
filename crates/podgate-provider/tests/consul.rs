@@ -91,7 +91,7 @@ impl Watcher {
                         self.state = Some(state);
                         self.outage = None;
                     }
-                    UpdateBody::Outage(why) => {
+                    UpdateBody::Outage(why) | UpdateBody::Report(why) => {
                         self.outages.push(why.to_string());
                         self.outage = Some(why.to_string());
                     }

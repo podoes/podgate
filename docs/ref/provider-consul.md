@@ -125,7 +125,7 @@ Caps, per source: **512 watched services**, in name order (the rest are reported
 
 ## Reports and outages
 
-An instance that asks to be used but is not is named in an outage text sent after the state, like a container in the Docker source, and logged:
+An instance that asks to be used but is not is named in a report (`UpdateBody::Report`, `Status::reports`) sent after the state, like a container in the Docker source, and logged. A report is not an outage: the Consul answered and the state is current:
 
 ```
 service web instance web-2 on node n2: unknown label podgate.hosts: ...; service api instance api-1 on node n1: address "api.internal" is not an IP address ...

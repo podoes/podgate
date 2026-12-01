@@ -106,7 +106,7 @@ The tenant is the namespace's (`namespace_tenants`, else `default_tenant`, else 
 | a `resource` backend, a path that is not `/`-led for `Exact` or `Prefix`, an unknown `pathType`, a port that is both or neither number and name, an unsupported `appProtocol` | rejected |
 | an unknown `podgate.io/*` or unsupported Traefik annotation, or an invalid value | rejected |
 
-Rejections are sent as an outage of the source right after its state, naming each Ingress (`Ingress team-a/shop rejected: ...`), so `Status.outages` and the log show them while everything else keeps being served. A rejected Ingress that is fixed leaves the report with the next state.
+Rejections are sent as a report of the source (`UpdateBody::Report`, not an outage) right after its state, naming each Ingress (`Ingress team-a/shop rejected: ...`), so `Status.reports` and the log show them while everything else keeps being served. A rejected Ingress that is fixed leaves the report with the next state.
 
 ## Watching
 

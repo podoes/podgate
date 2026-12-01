@@ -69,7 +69,7 @@ async fn first_text_with(source: ConsulSource, needle: &str) -> String {
     let found = tokio::time::timeout(DEADLINE, async {
         loop {
             let update = rx.recv().await.expect("the source keeps running");
-            if let UpdateBody::Outage(why) = update.body
+            if let UpdateBody::Outage(why) | UpdateBody::Report(why) = update.body
                 && why.contains(needle)
             {
                 return why.to_string();

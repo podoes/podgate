@@ -1494,7 +1494,7 @@ async fn next_state(
             match update.body {
                 UpdateBody::State(state) if done(&state) => return state,
                 UpdateBody::State(_) => {}
-                UpdateBody::Outage(why) => outages.push(why.to_string()),
+                UpdateBody::Outage(why) | UpdateBody::Report(why) => outages.push(why.to_string()),
             }
         }
     };
@@ -1562,7 +1562,7 @@ async fn gateway_source_follows_the_cluster() {
     let report = tokio::time::timeout(DEADLINE, async {
         loop {
             match rx.recv().await.expect("the source keeps running").body {
-                UpdateBody::Outage(why) => return why.to_string(),
+                UpdateBody::Outage(why) | UpdateBody::Report(why) => return why.to_string(),
                 UpdateBody::State(_) => {}
             }
         }

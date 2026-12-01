@@ -180,7 +180,7 @@ async fn http_secrets_never_logged() {
     let reading = source(&traefik.url("/"), "format = \"traefik\"", "");
     let said_traefik = until(
         reading,
-        |body| matches!(body, UpdateBody::Outage(why) if why.contains("file_reference_not_allowed")),
+        |body| matches!(body, UpdateBody::Outage(why) | UpdateBody::Report(why) if why.contains("file_reference_not_allowed")),
     )
     .await;
 

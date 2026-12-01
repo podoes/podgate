@@ -99,7 +99,7 @@ The provider's own debounce (`debounce_ms`) then coalesces the update with the o
 
 ## Reports and outages
 
-A container that carries labels but is not used is named in an outage text sent after the state, like a broken file in the file source, and logged:
+A container that carries labels but is not used is named in a report (`UpdateBody::Report`, `Status::reports`) sent after the state, like a broken file in the file source, and logged. A report is not an outage: the daemon answered and the state is current:
 
 ```
 container shop-2 (2b0c4e91a7d3): podgate.hosts: unknown label ...; container db-1 (...): skipped: no address on podgate ...

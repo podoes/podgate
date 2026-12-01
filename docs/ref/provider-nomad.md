@@ -119,7 +119,7 @@ The provider's own debounce (`debounce_ms`) then coalesces the update with the o
 
 ## Reports and outages
 
-A registration that carries tags but is not used is named in an outage text sent after the state, and logged:
+A registration that carries tags but is not used is named in a report (`UpdateBody::Report`, `Status::reports`) sent after the state, and logged. A report is not an outage: Nomad answered and the state is current:
 
 ```
 service default/shop (job shop, alloc 4f2a91c0): unknown label podgate.hots: ...; service default/db (job db, alloc 77b1e2aa): registered address "db.internal" is not an IP address; ...

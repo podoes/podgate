@@ -65,7 +65,7 @@ A full read replaces the copy and happens again
 
 **An outage keeps the last state.** When etcd cannot be read (no endpoint answers, an error status, a token that cannot be obtained, more than `MAX_KEYS_PER_PREFIX` keys), the source sends an outage naming the prefix and the reason, the engine keeps the previous state in force, and the reader retries with delays from 100 ms to 5 s. The source never sends an empty state to say "unreachable". When etcd answers again, the new state replaces the old and the outage ends.
 
-A key, document or tree that cannot be used is reported next to the state as an outage text naming it, like the other sources do; the rest of the source stays.
+A key, document or tree that cannot be used is reported next to the state as a report (`UpdateBody::Report`, `Status::reports`, not an outage) naming it, like the other sources do; the rest of the source stays.
 
 ## Authentication and secrets
 

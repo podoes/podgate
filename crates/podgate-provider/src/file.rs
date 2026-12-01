@@ -590,7 +590,7 @@ impl Scanner {
                 "{}; their last good content stays in force",
                 errors.join("; ")
             );
-            updates.push(Update::outage(&self.name, &why));
+            updates.push(Update::report(&self.name, &why));
         }
         self.sent = Some(observed);
         updates
@@ -692,14 +692,21 @@ mod test {
     fn outage(updates: &[Update]) -> Option<&str> {
         updates.iter().find_map(|update| match &update.body {
             UpdateBody::Outage(why) => Some(&**why),
-            UpdateBody::State(_) => None,
+            UpdateBody::State(_) | UpdateBody::Report(_) => None,
+        })
+    }
+
+    fn report(updates: &[Update]) -> Option<&str> {
+        updates.iter().find_map(|update| match &update.body {
+            UpdateBody::Report(why) => Some(&**why),
+            UpdateBody::State(_) | UpdateBody::Outage(_) => None,
         })
     }
 
     fn apps(updates: &[Update]) -> Option<usize> {
         updates.iter().find_map(|update| match &update.body {
             UpdateBody::State(state) => Some(state.apps.len()),
-            UpdateBody::Outage(_) => None,
+            UpdateBody::Outage(_) | UpdateBody::Report(_) => None,
         })
     }
 
@@ -742,7 +749,7 @@ mod test {
         fs::write(dir.0.join("a.json"), "  \n").expect("truncate");
         let updates = scanner.poll(unix_now());
         assert_eq!(apps(&updates), Some(1), "the last good content stays");
-        assert!(outage(&updates).is_some_and(|why| why.contains("is empty")));
+        assert!(report(&updates).is_some_and(|why| why.contains("is empty")));
     }
 
     #[test]

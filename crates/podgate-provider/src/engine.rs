@@ -158,6 +158,9 @@ pub struct Status {
     pub quarantined: Vec<QuarantinedObject>,
     /// The sources that cannot reach their backend, and what they said.
     pub outages: BTreeMap<Box<str>, Box<str>>,
+    /// What the sources left out of their last state although their backend answered: a
+    /// container with no address, a file that does not parse. Not outages.
+    pub reports: BTreeMap<Box<str>, Box<str>>,
     /// The version podgate last accepted from this provider.
     pub pushed_version: Option<u64>,
     /// How many snapshots podgate accepted.
@@ -209,6 +212,7 @@ pub struct Engine {
     status: watch::Sender<Status>,
     states: BTreeMap<Box<str>, State>,
     outages: BTreeMap<Box<str>, Box<str>>,
+    reports: BTreeMap<Box<str>, Box<str>>,
     quarantine: Quarantine,
     accepted: Accepted,
     pushed: Option<Pushed>,
@@ -254,6 +258,7 @@ impl Engine {
             status: watch::channel(Status::default()).0,
             states: BTreeMap::new(),
             outages: BTreeMap::new(),
+            reports: BTreeMap::new(),
             quarantine: Quarantine::new(),
             accepted: Accepted::default(),
             pushed: None,
@@ -352,8 +357,15 @@ impl Engine {
                     );
                 }
                 self.outages.remove(&source);
+                self.reports.remove(&source);
                 self.states.insert(source, state);
                 true
+            }
+            UpdateBody::Report(why) => {
+                warn!(source = %source, report = %why, "source left something out of its state");
+                self.reports.insert(source, why);
+                self.publish(None);
+                false
             }
             UpdateBody::Outage(why) => {
                 warn!(source = %source, error = %why, "source cannot reach its backend; its last state stays");
@@ -392,6 +404,7 @@ impl Engine {
                 })
                 .collect(),
             outages: self.outages.clone(),
+            reports: self.reports.clone(),
             pushed_version: self.pushed.as_ref().map(|pushed| pushed.version),
             pushes: self.pushes,
             error: self.error.clone(),
@@ -851,7 +864,7 @@ impl Engine {
                     .unwrap_or_default();
                 return Err(CollectError::Timeout(missing.into()));
             };
-            if let UpdateBody::Outage(error) = &update.body {
+            if let UpdateBody::Outage(error) | UpdateBody::Report(error) = &update.body {
                 return Err(CollectError::Outage {
                     name: update.source,
                     error: error.clone(),

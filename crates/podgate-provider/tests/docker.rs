@@ -54,6 +54,8 @@ struct Watcher {
     task: JoinHandle<()>,
     state: Option<State>,
     outage: Option<String>,
+    reports: usize,
+    outages: usize,
 }
 
 impl Watcher {
@@ -65,6 +67,8 @@ impl Watcher {
             task: tokio::spawn(source.run(tx)),
             state: None,
             outage: None,
+            reports: 0,
+            outages: 0,
         }
     }
 
@@ -78,7 +82,14 @@ impl Watcher {
                         self.state = Some(state);
                         self.outage = None;
                     }
-                    UpdateBody::Outage(why) => self.outage = Some(why.to_string()),
+                    UpdateBody::Outage(why) => {
+                        self.outages += 1;
+                        self.outage = Some(why.to_string());
+                    }
+                    UpdateBody::Report(why) => {
+                        self.reports += 1;
+                        self.outage = Some(why.to_string());
+                    }
                 }
             }
         };
@@ -541,6 +552,35 @@ async fn server_address_from_container_network() {
     assert_eq!(
         servers_of(&state, "app", "default"),
         ["http://172.20.0.9:8080"]
+    );
+}
+
+#[tokio::test]
+async fn an_unusable_container_is_a_report_and_a_dead_daemon_is_an_outage() {
+    let docker = FakeDocker::start();
+    docker.add(web("good", "10.4.0.5", "good.acme.test"));
+    docker.add(Ctr::new("no-address").network("podgate", "").labels(&[
+        ("podgate.enable", "true"),
+        ("podgate.host", "none.acme.test"),
+        ("podgate.port", "80"),
+    ]));
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    watcher
+        .wait_ids_and_report(&["good"], "container no-address")
+        .await;
+    assert_eq!(
+        (watcher.reports, watcher.outages),
+        (1, 0),
+        "a reachable daemon with a container left out is not an outage"
+    );
+
+    wait_for_event_stream(&docker).await;
+    docker.stop();
+    watcher.wait_outage("cannot connect").await;
+    assert_eq!(
+        (watcher.reports, watcher.outages),
+        (1, 1),
+        "a daemon that cannot be reached is"
     );
 }
 
