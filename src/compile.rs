@@ -417,14 +417,9 @@ pub(crate) fn build(snapshot: &Snapshot, context: &CompileContext) -> Result<Bui
                 .collect()
         })
         .collect();
-    // Only a router that listens on an https entry point (or on all of them) needs a certificate
-    // for its hosts: a host that is only served over plain HTTP is claimed but never ordered.
-    let serves_tls = |router: &CompiledRouter| match router.entry_points() {
-        None => true,
-        Some(names) => names
-            .iter()
-            .any(|name| context.protocol_of(name) == Some(crate::entry::Protocol::Https)),
-    };
+    // Only a router that listens on an https entry point needs a certificate for its hosts: a host
+    // that is only served over plain HTTP is claimed but never ordered.
+    let serves_tls = |router: &CompiledRouter| router_serves_tls(router.entry_points(), context);
     let orderable: Vec<Vec<HostPattern>> = routers
         .iter()
         .zip(&l4s)
@@ -492,6 +487,20 @@ pub(crate) fn build(snapshot: &Snapshot, context: &CompileContext) -> Result<Bui
         certificates: CertStore::build(&snapshot.certificates)?,
         acme: Plan::compile(snapshot, &claims, &orderable)?,
     })
+}
+
+/// Whether a router with `entry_points` listens on an https entry point of this node: one it
+/// names, or, when it names none (every entry point), any the node binds. A name the node does
+/// not bind is no entry point at all.
+fn router_serves_tls(entry_points: Option<&[Box<str>]>, context: &CompileContext) -> bool {
+    let https =
+        |protocol: Option<crate::entry::Protocol>| protocol == Some(crate::entry::Protocol::Https);
+    match entry_points {
+        None => context
+            .entry_points()
+            .any(|(_, protocol)| https(Some(protocol))),
+        Some(names) => names.iter().any(|name| https(context.protocol_of(name))),
+    }
 }
 
 /// gRPC cannot be spoken over HTTP/1.1, so a router whose chain has a `grpc_web` stage may only
@@ -1391,6 +1400,32 @@ fn reject_oidc_on_plain_entry_points(
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn a_router_is_orderable_only_when_it_reaches_a_bound_https_entry_point() {
+        use crate::entry::Protocol;
+        let names =
+            |list: &[&str]| -> Vec<Box<str>> { list.iter().map(|n| Box::from(*n)).collect() };
+        let both = CompileContext::new([("web", Protocol::Http), ("websecure", Protocol::Https)]);
+        let http_only = CompileContext::new([("web", Protocol::Http)]);
+        assert!(
+            router_serves_tls(None, &both),
+            "no entry points means every one"
+        );
+        assert!(
+            !router_serves_tls(None, &http_only),
+            "a node without https binds none"
+        );
+        assert!(!router_serves_tls(Some(&names(&["web"])), &both));
+        assert!(router_serves_tls(
+            Some(&names(&["web", "websecure"])),
+            &both
+        ));
+        assert!(
+            !router_serves_tls(Some(&names(&["websecure"])), &http_only),
+            "not bound here"
+        );
+    }
 
     #[test]
     fn extra_fields_land_next_to_the_standard_ones() {
