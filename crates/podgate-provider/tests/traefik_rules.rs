@@ -997,6 +997,11 @@ fn traefik_middleware_labels() {
         ),
         (
             "buffering",
+            vec![("maxrequestbodybytes", "10485760")],
+            json!({ "type": "buffering", "max_request_body_bytes": 10_485_760 }),
+        ),
+        (
+            "buffering",
             vec![("maxresponsebodybytes", "2048")],
             json!({ "type": "buffering", "max_response_body_bytes": 2048, "buffer_response": true }),
         ),
