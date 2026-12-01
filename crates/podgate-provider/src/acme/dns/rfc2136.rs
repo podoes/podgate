@@ -66,7 +66,9 @@ impl Rfc2136 {
         add: bool,
     ) -> Result<(), Failure> {
         let mut records = RecordSet::with_ttl(name.clone(), RecordType::TXT, TTL);
-        records.add_rdata(RData::TXT(TXT::new(vec![value.to_owned()])));
+        let txt = TXT::try_new(std::iter::once(value.as_bytes()))
+            .map_err(|err| Failure::Permanent(format!("the TXT value is not valid ({err})")))?;
+        records.add_rdata(RData::TXT(txt));
         let mut message = if add {
             append(records, zone.clone(), false, false)
         } else {

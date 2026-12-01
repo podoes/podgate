@@ -547,7 +547,7 @@ fn unsupported_filter_rejects_route_with_a_reason() {
         ),
         (
             json!({ "filters": [{ "type": "ExtensionRef", "extensionRef": { "group": "podgate.io", "kind": "Middleware", "name": "m" } }] }),
-            "0076",
+            "Middleware object",
         ),
         (json!({ "timeouts": { "request": "1s" } }), "timeouts"),
         (
