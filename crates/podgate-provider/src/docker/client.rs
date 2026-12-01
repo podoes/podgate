@@ -41,7 +41,7 @@ const MAX_EVENT_BYTES: usize = 1024 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
 
 /// The event names the source reacts to (`docs/ref/provider-docker.md`).
-const EVENTS_QUERY: &str = "/events?filters=%7B%22type%22%3A%5B%22container%22%5D%2C%22event%22%3A%5B%22start%22%2C%22stop%22%2C%22die%22%2C%22health_status%22%2C%22destroy%22%5D%7D";
+const EVENTS_QUERY: &str = "/events?filters=%7B%22type%22%3A%5B%22container%22%2C%22network%22%5D%2C%22event%22%3A%5B%22start%22%2C%22stop%22%2C%22die%22%2C%22health_status%22%2C%22destroy%22%2C%22connect%22%2C%22disconnect%22%5D%7D";
 
 /// The Swarm events the source reacts to: services created, updated or removed, and nodes that
 /// change state (`docs/ref/provider-swarm.md`).
@@ -98,6 +98,10 @@ impl Event {
     /// Whether the event can change which containers serve. An event of a shape this code does
     /// not know counts: looking again costs one list, missing a change costs a route.
     pub(super) fn changes_containers(&self) -> bool {
+        // A container that joins or leaves a network changes its address.
+        if self.kind.as_deref() == Some("network") {
+            return matches!(self.action.as_deref(), Some("connect" | "disconnect"));
+        }
         if self.kind.as_deref().is_some_and(|kind| kind != "container") {
             return false;
         }
@@ -481,7 +485,7 @@ mod test {
             .replace("%2C", ",");
         assert_eq!(
             decoded,
-            "/events?filters={\"type\":[\"container\"],\"event\":[\"start\",\"stop\",\"die\",\"health_status\",\"destroy\"]}"
+            "/events?filters={\"type\":[\"container\",\"network\"],\"event\":[\"start\",\"stop\",\"die\",\"health_status\",\"destroy\",\"connect\",\"disconnect\"]}"
         );
     }
 
@@ -492,7 +496,9 @@ mod test {
             parse(r#"{"Type":"container","Action":"health_status: healthy"}"#).changes_containers()
         );
         assert!(parse(r#"{"status":"die"}"#).changes_containers());
-        assert!(!parse(r#"{"Type":"network","Action":"connect"}"#).changes_containers());
+        assert!(parse(r#"{"Type":"network","Action":"connect"}"#).changes_containers());
+        assert!(parse(r#"{"Type":"network","Action":"disconnect"}"#).changes_containers());
+        assert!(!parse(r#"{"Type":"network","Action":"create"}"#).changes_containers());
         assert!(!parse(r#"{"Type":"container","Action":"exec_start: sh"}"#).changes_containers());
         assert!(
             parse("{}").changes_containers(),
