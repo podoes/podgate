@@ -103,6 +103,7 @@ A name with another provider (`auth@file`, `api@internal`) is `foreign_reference
 |`ratelimit.{average,period,burst,sourcecriterion.*}`|`rate_limit`|`average` of 0 or none is refused (Traefik reads it as unlimited); `burst` defaults to 1; one source criterion: `ipstrategy.{depth,excludedips,ipv6subnet}`, `requestheadername` or `requesthost`|
 |`ipallowlist.{sourcerange,ipstrategy.*}`|`ip_allow_list`||
 |`basicauth.{users,realm,headerfield,removeheader}`|`basic_auth`|`usersfile` is refused: a path inside the proxy|
+|`buffering.{maxrequestbodybytes,maxresponsebodybytes}`|`buffering`|`maxresponsebodybytes` also sets `buffer_response`, which podgate needs for a response limit; the request is counted, not held. `memrequestbodybytes`, `memresponsebodybytes` and `retryexpression` are refused|
 |`retry.{attempts,initialinterval}`|`retry`||
 |`circuitbreaker.{expression,checkperiod,fallbackduration,recoveryduration,responsecode}`|`circuit_breaker`|`NetworkErrorRatio() > r`, `ResponseCodeRatio(from, to, over_from, over_to) > r` and `LatencyAtQuantileMS(q) > ms` map to `trip_when`; combined expressions and other comparisons are `unsupported_rule`|
 
