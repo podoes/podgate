@@ -396,6 +396,27 @@ async fn acme_orders_only_the_hosts_of_https_routers() {
 }
 
 #[tokio::test]
+async fn acme_registers_a_new_account_when_the_ca_lost_it() {
+    let mut setup = setup().await;
+    let mut plane = setup.plane(vec![setup.acme_app("a", &["a.test"])]);
+    plane.push().await;
+    let first = plane.wait_for("certificate_issued").await;
+    assert_eq!(first["hosts"], json!(["a.test"]), "{first}");
+
+    // The CA forgets every account. The next order is refused with accountDoesNotExist, the
+    // issuer registers again, and the order after its backoff succeeds.
+    setup.pebble.restart().await;
+    plane.apps = vec![setup.acme_app("a", &["a.test", "b.test"])];
+    plane.push().await;
+    assert!(
+        plane
+            .sees("certificate_issued", Duration::from_secs(150))
+            .await,
+        "no certificate after the CA lost the account"
+    );
+}
+
+#[tokio::test]
 async fn acme_ari_renewal() {
     let setup = setup().await;
     let mut plane = setup.plane(vec![

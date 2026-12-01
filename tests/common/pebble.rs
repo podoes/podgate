@@ -95,6 +95,9 @@ pub struct Pebble {
     /// The ACME directory URL.
     pub directory: String,
     pub management: SocketAddr,
+    config_path: std::path::PathBuf,
+    dns_arg: String,
+    acme_port: u16,
     /// challtestsrv's management API.
     pub challtest: SocketAddr,
     pub pki: Pki,
@@ -172,24 +175,14 @@ impl Pebble {
             .stderr(log("challtestsrv.err"))
             .spawn()
             .expect("spawn pebble-challtestsrv: it must be on PATH (devenv shell)");
-        let pebble = Command::new("pebble")
-            .arg("-config")
-            .arg(&config_path)
-            .args([
-                "-dnsserver",
-                &external_dns.map_or_else(|| format!("127.0.0.1:{dns}"), |addr| addr.to_string()),
-            ])
-            .env("PEBBLE_VA_NOSLEEP", "1")
-            .env("PEBBLE_AUTHZREUSE", "0")
-            // pebble answers badNonce to 5% of requests by default; instant-acme retries a
-            // POST only twice, so about 1 in 1000 POSTs would fail an order for nothing.
-            .env("PEBBLE_WFE_NONCEREJECT", "0")
-            .stdout(log("pebble.log"))
-            .stderr(log("pebble.err"))
-            .spawn()
-            .expect("spawn pebble: it must be on PATH (devenv shell)");
+        let dns_arg =
+            external_dns.map_or_else(|| format!("127.0.0.1:{dns}"), |addr| addr.to_string());
+        let pebble = spawn_pebble(&config_path, &dns_arg, &pki);
         let mut this = Self {
             children: vec![challtestsrv, pebble],
+            config_path,
+            dns_arg,
+            acme_port: acme,
             directory: format!("https://127.0.0.1:{acme}/dir"),
             management: SocketAddr::from(([127, 0, 0, 1], management)),
             challtest: SocketAddr::from(([127, 0, 0, 1], challtest_management)),
@@ -198,6 +191,19 @@ impl Pebble {
         // On `Err`, dropping `this` kills what is left.
         this.wait_until_listening(acme).await?;
         Ok(this)
+    }
+
+    /// Kills pebble and starts it again on the same ports. Pebble keeps its accounts in memory,
+    /// so every account is gone afterwards, as when a CA loses its state.
+    pub async fn restart(&mut self) {
+        let old = &mut self.children[1];
+        drop(old.kill());
+        drop(old.wait());
+        self.children[1] = spawn_pebble(&self.config_path, &self.dns_arg, &self.pki);
+        let port = self.acme_port;
+        self.wait_until_listening(port)
+            .await
+            .expect("pebble restarts");
     }
 
     async fn wait_until_listening(&mut self, acme_port: u16) -> Result<(), String> {
@@ -337,6 +343,25 @@ impl Pebble {
             .map(|(_, body)| body.to_owned())
             .unwrap_or(text)
     }
+}
+
+fn spawn_pebble(config_path: &Path, dns_arg: &str, pki: &Pki) -> Child {
+    let log = |name: &str| {
+        Stdio::from(std::fs::File::create(pki.dir.join(name)).expect("create log file"))
+    };
+    Command::new("pebble")
+        .arg("-config")
+        .arg(config_path)
+        .args(["-dnsserver", dns_arg])
+        .env("PEBBLE_VA_NOSLEEP", "1")
+        .env("PEBBLE_AUTHZREUSE", "0")
+        // pebble answers badNonce to 5% of requests by default; instant-acme retries a
+        // POST only twice, so about 1 in 1000 POSTs would fail an order for nothing.
+        .env("PEBBLE_WFE_NONCEREJECT", "0")
+        .stdout(log("pebble.log"))
+        .stderr(log("pebble.err"))
+        .spawn()
+        .expect("spawn pebble: it must be on PATH (devenv shell)")
 }
 
 impl Drop for Pebble {
