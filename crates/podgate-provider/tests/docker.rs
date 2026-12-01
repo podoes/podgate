@@ -205,6 +205,33 @@ fn merged_apps(merged: &Merged) -> Vec<(String, String)> {
 // ---- labels to apps --------------------------------------------------------------------------
 
 #[tokio::test]
+async fn containers_of_one_traefik_service_are_one_app() {
+    let docker = FakeDocker::start();
+    for (name, address, created) in [
+        ("podkit-app-42-1001", "10.4.0.5", 7),
+        ("podkit-app-42-1002-r2", "10.4.0.6", 8),
+    ] {
+        docker.add(
+            Ctr::new(name)
+                .network("podgate", address)
+                .labels(&[
+                    ("traefik.enable", "true"),
+                    ("traefik.http.routers.app-42.rule", "Host(`x.acme.test`)"),
+                    ("traefik.http.routers.app-42.service", "app-42"),
+                    (
+                        "traefik.http.services.app-42.loadbalancer.server.port",
+                        "8080",
+                    ),
+                ])
+                .created_at(created),
+        );
+    }
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    let state = watcher.wait_ids(&["app-42"]).await;
+    assert_eq!(state.apps.len(), 1, "one app, not one per container");
+}
+
+#[tokio::test]
 async fn docker_labels_to_app() {
     let docker = FakeDocker::start();
     docker.add(
