@@ -529,7 +529,10 @@ enum Sent {
     Unavailable(Box<str>),
     Available {
         state: State,
+        /// What was left out of the state although Consul answered.
         report: Option<Box<str>>,
+        /// Queries that failed: their last data stays, so Consul is partly unreachable.
+        outage: Option<Box<str>>,
     },
 }
 
@@ -687,19 +690,19 @@ impl ConsulSource {
 
         let mut built = apps::build(&self.name, &self.settings, &services);
         built.reports.extend(notes.into_iter().map(Into::into));
-        built
-            .reports
-            .extend(errors_text(&errors).into_iter().map(Into::into));
         for line in &built.reports {
             debug!(source = %self.name, "{line}");
         }
         let report = (!built.reports.is_empty()).then(|| built.reports.join("; ").into());
+        let failed = errors_text(&errors);
+        let outage = (!failed.is_empty()).then(|| failed.join("; ").into());
         Some(Sent::Available {
             state: State {
                 apps: built.apps,
                 certificates: Vec::new(),
             },
             report,
+            outage,
         })
     }
 }
@@ -737,7 +740,11 @@ impl Source for ConsulSource {
             }
             let outgoing = match &observed {
                 Sent::Unavailable(why) => vec![Update::outage(&self.name, why)],
-                Sent::Available { state, report } => {
+                Sent::Available {
+                    state,
+                    report,
+                    outage,
+                } => {
                     let mut outgoing = vec![Update {
                         source: self.name.clone(),
                         body: UpdateBody::State(state.clone()),
@@ -745,6 +752,10 @@ impl Source for ConsulSource {
                     if let Some(report) = report {
                         warn!(source = %self.name, "{report}");
                         outgoing.push(Update::report(&self.name, report));
+                    }
+                    if let Some(outage) = outage {
+                        warn!(source = %self.name, "{outage}");
+                        outgoing.push(Update::outage(&self.name, outage));
                     }
                     outgoing
                 }

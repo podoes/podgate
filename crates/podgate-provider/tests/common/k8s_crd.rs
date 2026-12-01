@@ -85,6 +85,7 @@ pub struct Run {
     task: JoinHandle<()>,
     pub state: Option<State>,
     pub outage: Option<String>,
+    pub report: Option<String>,
 }
 
 impl Run {
@@ -95,22 +96,31 @@ impl Run {
             task: tokio::spawn(source(config).run(tx)),
             state: None,
             outage: None,
+            report: None,
         }
     }
 
-    pub async fn until(&mut self, what: &str, done: impl Fn(Option<&State>, Option<&str>) -> bool) {
+    pub async fn until(
+        &mut self,
+        what: &str,
+        done: impl Fn(Option<&State>, Option<&str>, Option<&str>) -> bool,
+    ) {
         let wait = async {
-            while !done(self.state.as_ref(), self.outage.as_deref()) {
+            while !done(
+                self.state.as_ref(),
+                self.outage.as_deref(),
+                self.report.as_deref(),
+            ) {
                 let update = self.rx.recv().await.expect("the source keeps running");
                 assert_eq!(&*update.source, "k8s");
                 match update.body {
                     UpdateBody::State(state) => {
                         self.state = Some(state);
                         self.outage = None;
+                        self.report = None;
                     }
-                    UpdateBody::Outage(why) | UpdateBody::Report(why) => {
-                        self.outage = Some(why.to_string())
-                    }
+                    UpdateBody::Outage(why) => self.outage = Some(why.to_string()),
+                    UpdateBody::Report(why) => self.report = Some(why.to_string()),
                 }
             }
         };
@@ -124,7 +134,7 @@ impl Run {
     }
 
     pub async fn wait(&mut self, what: &str, condition: impl Fn(&State) -> bool) -> State {
-        self.until(what, |state, _| state.is_some_and(&condition))
+        self.until(what, |state, _, _| state.is_some_and(&condition))
             .await;
         self.state.clone().expect("a state")
     }
@@ -139,11 +149,20 @@ impl Run {
 
     /// Waits for an outage that names `needle`, whatever the state is.
     pub async fn wait_outage(&mut self, needle: &str) -> String {
-        self.until(&format!("an outage naming {needle}"), |_, outage| {
+        self.until(&format!("an outage naming {needle}"), |_, outage, _| {
             outage.is_some_and(|why| why.contains(needle))
         })
         .await;
         self.outage.clone().expect("an outage")
+    }
+
+    /// Waits for a report that names `needle`: something the source left out of its state.
+    pub async fn wait_report(&mut self, needle: &str) -> String {
+        self.until(&format!("a report naming {needle}"), |_, _, report| {
+            report.is_some_and(|why| why.contains(needle))
+        })
+        .await;
+        self.report.clone().expect("a report")
     }
 }
 

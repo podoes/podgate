@@ -54,6 +54,7 @@ struct Watcher {
     task: JoinHandle<()>,
     state: Option<State>,
     outage: Option<String>,
+    report: Option<String>,
     reports: usize,
     outages: usize,
 }
@@ -67,20 +68,30 @@ impl Watcher {
             task: tokio::spawn(source.run(tx)),
             state: None,
             outage: None,
+            report: None,
             reports: 0,
             outages: 0,
         }
     }
 
-    async fn until(&mut self, what: &str, done: impl Fn(Option<&State>, Option<&str>) -> bool) {
+    async fn until(
+        &mut self,
+        what: &str,
+        done: impl Fn(Option<&State>, Option<&str>, Option<&str>) -> bool,
+    ) {
         let wait = async {
-            while !done(self.state.as_ref(), self.outage.as_deref()) {
+            while !done(
+                self.state.as_ref(),
+                self.outage.as_deref(),
+                self.report.as_deref(),
+            ) {
                 let update = self.rx.recv().await.expect("the source keeps running");
                 assert_eq!(&*update.source, "docker");
                 match update.body {
                     UpdateBody::State(state) => {
                         self.state = Some(state);
                         self.outage = None;
+                        self.report = None;
                     }
                     UpdateBody::Outage(why) => {
                         self.outages += 1;
@@ -88,7 +99,7 @@ impl Watcher {
                     }
                     UpdateBody::Report(why) => {
                         self.reports += 1;
-                        self.outage = Some(why.to_string());
+                        self.report = Some(why.to_string());
                     }
                 }
             }
@@ -104,7 +115,7 @@ impl Watcher {
 
     async fn wait_ids(&mut self, expected: &[&str]) -> State {
         let expected: Vec<String> = expected.iter().map(|id| (*id).to_owned()).collect();
-        self.until(&format!("apps {expected:?}"), |state, _| {
+        self.until(&format!("apps {expected:?}"), |state, _, _| {
             state.is_some_and(|state| ids(state) == expected)
         })
         .await;
@@ -112,7 +123,7 @@ impl Watcher {
     }
 
     async fn wait_outage(&mut self, needle: &str) {
-        self.until(&format!("an outage naming {needle}"), |_, outage| {
+        self.until(&format!("an outage naming {needle}"), |_, outage, _| {
             outage.is_some_and(|why| why.contains(needle))
         })
         .await;
@@ -123,9 +134,9 @@ impl Watcher {
         let expected: Vec<String> = expected.iter().map(|id| (*id).to_owned()).collect();
         self.until(
             &format!("apps {expected:?} and a report naming {needle}"),
-            |state, outage| {
+            |state, _, report| {
                 state.is_some_and(|state| ids(state) == expected)
-                    && outage.is_some_and(|why| why.contains(needle))
+                    && report.is_some_and(|why| why.contains(needle))
             },
         )
         .await;
@@ -133,7 +144,7 @@ impl Watcher {
     }
 
     fn report(&self) -> &str {
-        self.outage.as_deref().unwrap_or_default()
+        self.report.as_deref().unwrap_or_default()
     }
 }
 
@@ -1290,7 +1301,7 @@ async fn revision_labels_rolling_deploy() {
     ));
     docker.emit(&docker.container_event("start", "shop-v2"));
     watcher
-        .until("two serving revisions", |state, _| {
+        .until("two serving revisions", |state, _, _| {
             state.is_some_and(|state| {
                 app_json(state, "shop")["revisions"]
                     .as_array()
@@ -1309,7 +1320,7 @@ async fn revision_labels_rolling_deploy() {
     ));
     docker.emit(&docker.container_event("start", "shop-v1"));
     watcher
-        .until("v1 retiring", |state, _| {
+        .until("v1 retiring", |state, _, _| {
             state.is_some_and(|state| {
                 let app = app_json(state, "shop");
                 app["revisions"].as_array().is_some_and(|revs| {

@@ -714,6 +714,20 @@ async fn file_source_through_engine() {
     })
     .await
     .expect("the broken file is reported");
+    assert!(
+        status.borrow().outages.is_empty(),
+        "a broken file is a report, not an outage: {:?}",
+        status.borrow().outages
+    );
+    assert!(
+        status
+            .borrow()
+            .reports
+            .get("files")
+            .is_some_and(|why| why.contains("b.json")),
+        "the text is in Status::reports: {:?}",
+        status.borrow().reports
+    );
 
     dir.write("a.json", &one_app("a", "a.test", "http://10.0.0.9:80"));
     let puts = admin.wait_puts("a's edit", |puts| puts.len() >= 2).await;

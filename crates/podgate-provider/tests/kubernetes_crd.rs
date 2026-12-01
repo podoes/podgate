@@ -175,7 +175,7 @@ async fn crd_service_ref_to_endpoints() {
 
     // A Service that does not exist rejects the route, and says which.
     api.remove("services", "team-a", "web");
-    let why = run.wait_outage("team-a/shop").await;
+    let why = run.wait_report("team-a/shop").await;
     assert!(
         why.contains("PodgateRoute team-a/shop rejected")
             && why.contains("Service team-a/web does not exist"),
@@ -215,7 +215,7 @@ async fn crd_address_servers_rejected() {
     );
     let mut run = Run::start(&config(&api, &dir, ""));
     let state = run.wait_ids(&["route_team-a.good"]).await;
-    let why = run.wait_outage("team-a/host").await;
+    let why = run.wait_report("team-a/host").await;
     for name in ["addressed", "both"] {
         assert!(
             why.contains(&format!("PodgateRoute team-a/{name} rejected"))
@@ -383,7 +383,7 @@ async fn crd_missing_middleware_rejected() {
     );
     let mut run = Run::start(&config(&api, &dir, ""));
     let state = run.wait_ids(&["route_team-a.ok"]).await;
-    let why = run.wait_outage("team-a/a").await;
+    let why = run.wait_report("team-a/a").await;
     assert!(
         why.contains("PodgateRoute team-a/a rejected")
             && why.contains("router web: chain")
@@ -402,7 +402,7 @@ async fn crd_missing_middleware_rejected() {
             json!({ "name": "other", "prefixes": ["/"] }),
         ),
     );
-    let why = run.wait_outage("cannot be used").await;
+    let why = run.wait_report("cannot be used").await;
     assert!(
         why.contains("PodgateMiddleware team-a/ghost rejected")
             && why.contains("spec.config holds `name` or `type`"),
@@ -479,7 +479,7 @@ async fn crd_cross_namespace_ref_rejected() {
     );
     let mut run = Run::start(&config(&api, &dir, ""));
     let state = run.wait_ids(&["route_team-a.ok"]).await;
-    let why = run.wait_outage("team-a/dotted").await;
+    let why = run.wait_report("team-a/dotted").await;
     assert!(
         why.contains("PodgateRoute team-a/qualified rejected")
             && why.contains("uses only the middlewares of its own namespace"),
@@ -534,7 +534,7 @@ async fn crd_foreign_host_rejected() {
     api.put("podgateroutes", route("team-a", "nested", nested));
     let mut run = Run::start(&config(&api, &dir, ""));
     let state = run.wait_ids(&["route_team-a.shop"]).await;
-    let why = run.wait_outage("team-a/nested").await;
+    let why = run.wait_report("team-a/nested").await;
     for name in ["stolen", "elsewhere", "nested"] {
         assert!(
             why.contains(&format!("PodgateRoute team-a/{name} rejected"))
@@ -615,7 +615,7 @@ async fn crd_tenant_from_namespace() {
         .map(|router| &*router.name)
         .collect();
     assert_eq!(names, ["host"], "the catch-all router is left out");
-    let why = run.wait_outage("catch_all_not_allowed").await;
+    let why = run.wait_report("catch_all_not_allowed").await;
     assert!(
         why.contains("PodgateRoute team-b/site") && why.contains("router everything"),
         "{why}"
@@ -668,7 +668,7 @@ async fn crd_transport_client_cert_from_secret() {
             "key_pem": "-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----\n",
         })
     );
-    let why = run.wait_outage("team-a/missing").await;
+    let why = run.wait_report("team-a/missing").await;
     assert!(
         why.contains("PodgateRoute team-a/inline rejected")
             && why.contains("would put a private key in the manifest"),
