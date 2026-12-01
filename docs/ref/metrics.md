@@ -24,6 +24,8 @@ Names carry the `podgate_` prefix. `code_class` is `1xx` to `5xx`.
 |`router_request_duration_seconds`|histogram|`app`, `router`|
 |`service_requests_total`|counter|`app`, `service`, `code_class`|
 |`service_request_duration_seconds`|histogram|`app`, `service`|
+|`service_requests_bytes_total`|counter|`app`, `service`|
+|`service_responses_bytes_total`|counter|`app`, `service`|
 |`service_retries_total`|counter|`app`, `service`|
 |`service_server_up`|gauge|`app`, `revision`, `service`, `server`|
 |`tls_cert_not_after_seconds`|gauge|`host`|
@@ -44,6 +46,7 @@ What each one counts:
 - `service_server_up` is `1` while the server may take a new request (not marked down by an active health check and not ejected) and `0` otherwise. It is read from the live table at scrape time. It carries the `revision` that defines the service (empty for a service the app shares), because health and ejection are state of a revision's server; this is the label set change 0033 introduced, and `observe::metrics::render` is the only producer of the series.
 - `tls_cert_not_after_seconds` is the Unix time the snapshot's certificate stops being valid, once per host the snapshot declares for it (a wildcard keeps its `*.` form). The hosts are what the snapshot declares, never what a client sent.
 - `snapshot_rejected_total{code}` counts refused snapshots once per distinct rejection code (`stale`, or the codes of the `422` body such as `host_conflict`). A snapshot refused for two codes counts once under each.
+- `service_requests_bytes_total` and `service_responses_bytes_total` are the request and response body bytes of the requests recorded in the service series, as Traefik's `traefik_service_requests_bytes_total` and `traefik_service_responses_bytes_total` and the access log's `bytes_in` and `bytes_out` count them (body bytes only, as they cross the wire, so a compressed response counts compressed). A series line exists once the service has seen a request.
 - `service_retries_total` counts the attempts the `retry` middleware (`docs/ref/mw-retry.md`) repeated on another server of the service: one per retry, so a request tried three times adds two. A service that never retried has no sample.
 
 Only status classes that were seen have a sample, and a router or service that has seen no request has no series line at all, as in a client library that creates label children on first use. Histograms are always complete: every finite bucket, `+Inf`, `_sum` and `_count`.

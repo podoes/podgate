@@ -1164,8 +1164,12 @@ impl ProxyHttp for Gateway {
         outlier::observe(session, error, ctx);
         outcomes::record_request(&self.outcomes, session, ctx);
         if let Some(status) = session.response_written().map(|head| head.status.as_u16()) {
+            let bytes = (
+                u64::try_from(session.body_bytes_read()).unwrap_or(u64::MAX),
+                u64::try_from(session.body_bytes_sent()).unwrap_or(u64::MAX),
+            );
             ctx.metrics
-                .finish(&ctx.table, ctx.matched, ctx.route.is_some(), status);
+                .finish(&ctx.table, ctx.matched, ctx.route.is_some(), status, bytes);
         }
         self.finish_chain(session, error, ctx);
         mirroring::finish(ctx);
