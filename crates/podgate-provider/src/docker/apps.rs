@@ -140,6 +140,19 @@ fn report(container: &Container, why: &str) -> Box<str> {
     format!("container {} ({short}): {why}", container.name).into()
 }
 
+/// The name of the one service the container's `traefik.http.services.<name>.*` labels define.
+fn traefik_service(container: &Container) -> Option<&str> {
+    const PREFIX: &str = "traefik.http.services.";
+    let mut names = container.labels.keys().filter_map(|key| {
+        let head = key.get(..PREFIX.len())?;
+        head.eq_ignore_ascii_case(PREFIX)
+            .then(|| key[PREFIX.len()..].split('.').next())
+            .flatten()
+    });
+    let first = names.next()?;
+    names.all(|name| name == first).then_some(first)
+}
+
 /// The labels, address and tenant claim of one container, or why it is not used.
 fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candidate<'a>, String> {
     let labels = labels::parse(
@@ -151,13 +164,17 @@ fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candid
     .map_err(|why| why.to_string())?;
     let app = match &labels.app {
         Some(app) => app.clone(),
-        None => {
-            let default = container
-                .labels
-                .get(COMPOSE_SERVICE)
-                .map_or(&*container.name, String::as_str);
-            labels::identifier("app", default).map_err(|why| why.to_string())?
-        }
+        // A fleet that names containers per deployment or replica still has one Traefik service.
+        None => match traefik_service(container) {
+            Some(service) => labels::identifier("app", service).map_err(|why| why.to_string())?,
+            None => {
+                let default = container
+                    .labels
+                    .get(COMPOSE_SERVICE)
+                    .map_or(&*container.name, String::as_str);
+                labels::identifier("app", default).map_err(|why| why.to_string())?
+            }
+        },
     };
     let port = labels
         .port

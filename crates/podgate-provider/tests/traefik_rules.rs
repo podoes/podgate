@@ -991,6 +991,21 @@ fn traefik_middleware_labels() {
             json!({ "type": "basic_auth", "users": ["test:$2y$05$abc"], "realm": "private", "remove_header": true }),
         ),
         (
+            "buffering",
+            vec![("maxrequestbodybytes", "1048576")],
+            json!({ "type": "buffering", "max_request_body_bytes": 1_048_576 }),
+        ),
+        (
+            "buffering",
+            vec![("maxrequestbodybytes", "10485760")],
+            json!({ "type": "buffering", "max_request_body_bytes": 10_485_760 }),
+        ),
+        (
+            "buffering",
+            vec![("maxresponsebodybytes", "2048")],
+            json!({ "type": "buffering", "max_response_body_bytes": 2048, "buffer_response": true }),
+        ),
+        (
             "retry",
             vec![("attempts", "3"), ("initialinterval", "250ms")],
             json!({ "type": "retry", "attempts": 3, "initial_interval_ms": 250 }),
@@ -1339,7 +1354,7 @@ async fn traefik_labels_reach_the_docker_source() {
     let config = docker_config(docker.path(), "network = \"podgate\"");
     let (state, report) = settled(
         &config,
-        &["app-7-1", "half"],
+        &["app-7", "s"],
         &[
             "container half",
             "traefik.http.routers.bad.rule",
@@ -1360,14 +1375,14 @@ async fn traefik_labels_reach_the_docker_source() {
         )
         .expect("json")
     };
-    let podkit = app("app-7-1");
+    let podkit = app("app-7");
     assert_eq!(podkit["routers"].as_array().map(Vec::len), Some(2));
     assert_eq!(podkit["tls"]["mode"], "acme");
     assert_eq!(
         podkit["revisions"][0]["services"][0]["servers"],
         json!([{ "url": "http://10.4.0.7:3000" }])
     );
-    let half = app("half");
+    let half = app("s");
     assert_eq!(
         half["routers"].as_array().map(|routers| routers
             .iter()

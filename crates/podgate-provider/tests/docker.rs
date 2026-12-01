@@ -273,6 +273,33 @@ async fn the_network_label_beats_listing_order_on_two_matching_networks() {
 }
 
 #[tokio::test]
+async fn containers_of_one_traefik_service_are_one_app() {
+    let docker = FakeDocker::start();
+    for (name, address, created) in [
+        ("podkit-app-42-1001", "10.4.0.5", 7),
+        ("podkit-app-42-1002-r2", "10.4.0.6", 8),
+    ] {
+        docker.add(
+            Ctr::new(name)
+                .network("podgate", address)
+                .labels(&[
+                    ("traefik.enable", "true"),
+                    ("traefik.http.routers.app-42.rule", "Host(`x.acme.test`)"),
+                    ("traefik.http.routers.app-42.service", "app-42"),
+                    (
+                        "traefik.http.services.app-42.loadbalancer.server.port",
+                        "8080",
+                    ),
+                ])
+                .created_at(created),
+        );
+    }
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    let state = watcher.wait_ids(&["app-42"]).await;
+    assert_eq!(state.apps.len(), 1, "one app, not one per container");
+}
+
+#[tokio::test]
 async fn docker_labels_to_app() {
     let docker = FakeDocker::start();
     docker.add(
@@ -1025,7 +1052,7 @@ async fn events_trigger_update() {
         .expect("the list count settles");
     // Events that cannot change which containers serve do not cause a list.
     let lists = docker.lists();
-    docker.emit(&json!({ "Type": "network", "Action": "connect" }));
+    docker.emit(&json!({ "Type": "network", "Action": "create" }));
     docker.emit(&json!({ "Type": "container", "Action": "exec_start: sh" }));
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(
@@ -1033,6 +1060,15 @@ async fn events_trigger_update() {
         lists,
         "unrelated events are not a reason to list"
     );
+    // A container that joins a network changes its address.
+    docker.emit(&json!({ "Type": "network", "Action": "connect" }));
+    tokio::time::timeout(PROMPT, async {
+        while docker.lists() == lists {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a network connect is a reason to list");
 }
 
 /// A container of app `shop` in `revision`, serving `host` on the `podgate` network.
