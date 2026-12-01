@@ -259,8 +259,9 @@ impl Issuer {
                 }
                 Err(err) => {
                     if account_is_gone(&err) {
-                        // The CA no longer knows the account (it was deactivated, or the CA lost
-                        // its state): register again, with the same key when the snapshot has one.
+                        // The CA no longer has the account, for example after losing its state:
+                        // register again, with the same key when the snapshot has one. A
+                        // deactivated account answers `unauthorized`, which is not handled here.
                         tracing::warn!("acme: the CA does not know the account; registering again");
                         self.account = None;
                         self.account_retry = None;
