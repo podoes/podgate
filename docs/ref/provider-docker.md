@@ -35,7 +35,7 @@ Unknown keys are errors, so a misspelt `tenant` cannot move the source's apps to
 |Label|Meaning|
 |---|---|
 |`podgate.enable`|`true` or `false`. Required unless `exposed_by_default`.|
-|`podgate.app`|The app id. Default: the compose service name (`com.docker.compose.service`), else the container name. In the snapshot the id is `<source name>-<app>`.|
+|`podgate.app`|The app id. Default: the name of the container's service when its `traefik.*` labels define exactly one (so replicas and deployments named per container are one app), else the compose service name (`com.docker.compose.service`), else the container name. In the snapshot the id is `<source name>-<app>`.|
 |`podgate.tenant`|The tenant the container names for itself. Only read with `tenant_from = "label"`.|
 |`podgate.host`|Comma separated hosts (`a.test, *.b.test`): a router named `default` that matches them and uses the service `web`.|
 |`podgate.port`|The port the container listens on. Required: the source does not guess one from the image.|
