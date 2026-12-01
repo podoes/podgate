@@ -1,7 +1,7 @@
 [package]
 name = "podgate-model"
 description = "The snapshot types podgate's control-plane API speaks, with no proxy dependencies"
-version = "0.2.5"
+version = "0.2.6"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

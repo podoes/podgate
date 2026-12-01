@@ -1,7 +1,7 @@
 [package]
 name = "podgate-federation"
 description = "Read-only view of several podgate clusters: an exporter beside each node and a hub that pulls them"
-version = "0.2.5"
+version = "0.2.6"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
