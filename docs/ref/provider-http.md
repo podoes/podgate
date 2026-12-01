@@ -93,7 +93,7 @@ A failed poll (a connection error, a timeout, a non-`200` status, a bad content 
 
 After a failure the next poll waits longer: `poll_secs`, then twice that, doubling up to 5 minutes (at least `poll_secs`), each wait up to a quarter longer at random so a fleet of providers does not retry in step. A success returns to `poll_secs`. Identical outcomes are told once; a recovered source sends its state again, which clears the report.
 
-Objects of a good document that were left out and reported (`reports` of [`kv::Built`](provider-kv.md)) are an outage text next to the state, as with the other sources.
+Objects of a good document that were left out and reported (`reports` of [`kv::Built`](provider-kv.md)) are a report (`UpdateBody::Report`, `Status::reports`) next to the state, as with the other sources.
 
 ## The empty answer
 

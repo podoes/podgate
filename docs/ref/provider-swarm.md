@@ -80,7 +80,7 @@ A manager that cannot be reached (a leader election, a restart, a dead socket) k
 
 ## Reports and outages
 
-A service or task that carries labels but cannot be used is left out and reported next to the state, as an outage text naming it (`service shop_web (4kd9...): ...`, `task shop_web.2: skipped: no address on ...`), like the Docker source does for containers. The next state clears it.
+A service or task that carries labels but cannot be used is left out and reported next to the state, as a report (`UpdateBody::Report`, `Status::reports`, not an outage) naming it (`service shop_web (4kd9...): ...`, `task shop_web.2: skipped: no address on ...`), like the Docker source does for containers. The next state clears it.
 
 ## Read only
 

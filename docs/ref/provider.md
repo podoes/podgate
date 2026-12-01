@@ -55,7 +55,7 @@ pub trait Source: Send + 'static {
 }
 ```
 
-A source sends an `Update`: the complete desired state of the source (`Update::state(source, apps, certificates)`), which replaces its previous one, or `Update::outage(source, error)`, which keeps the previous state and reports the error. A source that cannot reach its backend sends an outage and retries; it never sends an empty state to mean "unreachable". An outage of Docker must not delete every route.
+A source sends an `Update`: the complete desired state of the source (`Update::state(source, apps, certificates)`), which replaces its previous one, or `Update::outage(source, error)`, which keeps the previous state and reports the error. A source that answered but left something out of its state (a container with no address, a file that does not parse) sends the state and then `Update::report(source, text)`: that lands in `Status::reports`, not `Status::outages`, and the next state clears it. A source that cannot reach its backend sends an outage and retries; it never sends an empty state to mean "unreachable". An outage of Docker must not delete every route.
 
 An object is a `SourceApp {origin, tenant, app}` or a `SourceCertificate {origin, tenant, certificate}`:
 
@@ -109,7 +109,7 @@ A spoofed label therefore gains nothing: a user who labels a container `podgate.
 - Startup: while podgate already serves a snapshot, the first push waits until every configured source has reported once (the status says `waiting for every source to report before replacing a live snapshot`). A source that is slow to start must not delete its routes from a node that is serving them. On a node with no snapshot yet, whatever is known is pushed at once.
 - `400` and other `4xx` answers are not retried until a source changes something or `resync_secs` pass; they are reported.
 
-`Engine::status()` is a `tokio::sync::watch::Receiver<Status>`: findings, quarantined objects, source outages, the last pushed version, the count of accepted pushes and the reason the last round did not push.
+`Engine::status()` is a `tokio::sync::watch::Receiver<Status>`: findings, quarantined objects, source outages and reports, the last pushed version, the count of accepted pushes and the reason the last round did not push.
 
 ## Quarantine
 

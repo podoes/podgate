@@ -21,9 +21,9 @@
 //! that allows nothing else is enough.
 //!
 //! A container that carries labels but cannot be used (an unknown or address-bearing label, no
-//! address on the network) is left out and reported next to the state, as an outage text naming
-//! it, like the file source does for a broken file. A daemon that cannot be reached keeps the
-//! last state in force and is reported the same way.
+//! address on the network) is left out and reported next to the state, as a report naming it
+//! (`Update::report`), like the file source does for a broken file. A daemon that cannot be
+//! reached keeps the last state in force and is an outage (`Update::outage`).
 //!
 //! The reference is `docs/ref/provider-docker.md`.
 
@@ -455,7 +455,7 @@ impl Source for DockerSource {
                     }];
                     if let Some(report) = report {
                         warn!(source = %self.name, "{report}");
-                        outgoing.push(Update::outage(&self.name, report));
+                        outgoing.push(Update::report(&self.name, report));
                     }
                     outgoing
                 }

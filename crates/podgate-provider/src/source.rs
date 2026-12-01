@@ -169,6 +169,10 @@ pub enum UpdateBody {
     State(State),
     /// The backend cannot be reached. The previous state stays in force.
     Outage(Box<str>),
+    /// The backend answered and the state is current, but the source left something out of it
+    /// (a container with no address, a file that does not parse). Sent after the state it
+    /// belongs to; the next state clears it. Not an outage: the source is reachable.
+    Report(Box<str>),
 }
 
 /// One message of a source to the core.
@@ -187,6 +191,15 @@ impl Update {
         Self {
             source: source.into(),
             body: UpdateBody::State(State { apps, certificates }),
+        }
+    }
+
+    /// `source` left something out of its last state; the backend is reachable.
+    #[must_use]
+    pub fn report(source: &str, report: &str) -> Self {
+        Self {
+            source: source.into(),
+            body: UpdateBody::Report(report.into()),
         }
     }
 

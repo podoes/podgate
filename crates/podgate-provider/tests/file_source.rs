@@ -148,7 +148,9 @@ impl Watcher {
                         self.state = Some(state);
                         self.outage = None;
                     }
-                    UpdateBody::Outage(why) => self.outage = Some(why.to_string()),
+                    UpdateBody::Outage(why) | UpdateBody::Report(why) => {
+                        self.outage = Some(why.to_string())
+                    }
                 }
             }
         };
@@ -636,6 +638,50 @@ async fn upstream_outside_allowlist_rejected_file() {
     );
 }
 
+// ---- the first pass --------------------------------------------------------------------------
+
+/// A source that sends what it is told, then waits for ever.
+struct Scripted(Vec<Update>);
+
+impl Source for Scripted {
+    fn name(&self) -> &str {
+        "scripted"
+    }
+
+    async fn run(self, updates: mpsc::Sender<Update>) {
+        for update in self.0 {
+            let _ = updates.send(update).await;
+        }
+        std::future::pending::<()>().await;
+    }
+}
+
+async fn first_pass_of(
+    sent: Vec<Update>,
+) -> Result<Merged, podgate_provider::engine::CollectError> {
+    let text = "admin_socket = \"/nonexistent\"\n[[source]]\nkind = \"file\"\nname = \"scripted\"\npath = \"/x\"\n";
+    let config = Config::parse(text).expect("config");
+    let mut engine = Engine::new(config, UpstreamPolicy::builtin()).with_tuning(fast_tuning());
+    engine.add_source(Scripted(sent)).expect("registered");
+    engine.first_pass(Duration::from_secs(5)).await
+}
+
+#[tokio::test]
+async fn first_pass_is_not_failed_by_a_report() {
+    let state = Update::state("scripted", Vec::new(), Vec::new());
+    let report = Update::report("scripted", "container x left out");
+    let merged = first_pass_of(vec![state, report]).await;
+    assert!(merged.is_ok(), "{:?}", merged.err());
+}
+
+#[tokio::test]
+async fn first_pass_fails_on_an_outage() {
+    let err = first_pass_of(vec![Update::outage("scripted", "cannot reach it")])
+        .await
+        .expect_err("an outage fails the pass");
+    assert!(err.to_string().contains("cannot reach it"), "{err}");
+}
+
 // ---- configuration ---------------------------------------------------------------------------
 
 #[test]
@@ -701,7 +747,7 @@ async fn file_source_through_engine() {
         loop {
             let reported = status
                 .borrow_and_update()
-                .outages
+                .reports
                 .get("files")
                 .is_some_and(|why| why.contains("b.json"));
             if reported {
@@ -712,6 +758,20 @@ async fn file_source_through_engine() {
     })
     .await
     .expect("the broken file is reported");
+    assert!(
+        status.borrow().outages.is_empty(),
+        "a broken file is a report, not an outage: {:?}",
+        status.borrow().outages
+    );
+    assert!(
+        status
+            .borrow()
+            .reports
+            .get("files")
+            .is_some_and(|why| why.contains("b.json")),
+        "the text is in Status::reports: {:?}",
+        status.borrow().reports
+    );
 
     dir.write("a.json", &one_app("a", "a.test", "http://10.0.0.9:80"));
     let puts = admin.wait_puts("a's edit", |puts| puts.len() >= 2).await;

@@ -602,7 +602,7 @@ impl Publisher {
         if let Some(report) = &report
             && (send_state || self.report.as_ref() != Some(report))
         {
-            updates.push(Update::outage(&source.name, report));
+            updates.push(Update::report(&source.name, report));
         }
         self.report = report;
         updates
@@ -616,7 +616,7 @@ impl Publisher {
         if self.report.as_ref() == Some(&report) {
             return Vec::new();
         }
-        let update = Update::outage(&source.name, &report);
+        let update = Update::report(&source.name, &report);
         self.report = Some(report);
         vec![update]
     }

@@ -61,6 +61,7 @@ struct Watcher {
     task: JoinHandle<()>,
     state: Option<State>,
     outage: Option<String>,
+    report: Option<String>,
 }
 
 impl Watcher {
@@ -72,20 +73,31 @@ impl Watcher {
             task: tokio::spawn(source.run(tx)),
             state: None,
             outage: None,
+            report: None,
         }
     }
 
-    async fn until(&mut self, what: &str, done: impl Fn(Option<&State>, Option<&str>) -> bool) {
+    async fn until(
+        &mut self,
+        what: &str,
+        done: impl Fn(Option<&State>, Option<&str>, Option<&str>) -> bool,
+    ) {
         let wait = async {
-            while !done(self.state.as_ref(), self.outage.as_deref()) {
+            while !done(
+                self.state.as_ref(),
+                self.outage.as_deref(),
+                self.report.as_deref(),
+            ) {
                 let update = self.rx.recv().await.expect("the source keeps running");
                 assert_eq!(&*update.source, "swarm");
                 match update.body {
                     UpdateBody::State(state) => {
                         self.state = Some(state);
                         self.outage = None;
+                        self.report = None;
                     }
                     UpdateBody::Outage(why) => self.outage = Some(why.to_string()),
+                    UpdateBody::Report(why) => self.report = Some(why.to_string()),
                 }
             }
         };
@@ -100,7 +112,7 @@ impl Watcher {
 
     async fn wait_ids(&mut self, expected: &[&str]) -> State {
         let expected: Vec<String> = expected.iter().map(|id| (*id).to_owned()).collect();
-        self.until(&format!("apps {expected:?}"), |state, _| {
+        self.until(&format!("apps {expected:?}"), |state, _, _| {
             state.is_some_and(|state| ids(state) == expected)
         })
         .await;
@@ -108,7 +120,7 @@ impl Watcher {
     }
 
     async fn wait_outage(&mut self, needle: &str) {
-        self.until(&format!("an outage naming {needle}"), |_, outage| {
+        self.until(&format!("an outage naming {needle}"), |_, outage, _| {
             outage.is_some_and(|why| why.contains(needle))
         })
         .await;
@@ -119,9 +131,9 @@ impl Watcher {
         let expected: Vec<String> = expected.iter().map(|id| (*id).to_owned()).collect();
         self.until(
             &format!("apps {expected:?} and a report naming {needle}"),
-            |state, outage| {
+            |state, _, report| {
                 state.is_some_and(|state| ids(state) == expected)
-                    && outage.is_some_and(|why| why.contains(needle))
+                    && report.is_some_and(|why| why.contains(needle))
             },
         )
         .await;
@@ -131,7 +143,7 @@ impl Watcher {
     /// Waits until the servers of `app`'s default revision are `expected`.
     async fn wait_servers(&mut self, app: &str, expected: &[&str]) -> State {
         let expected: Vec<String> = expected.iter().map(|url| (*url).to_owned()).collect();
-        self.until(&format!("servers {expected:?} of {app}"), |state, _| {
+        self.until(&format!("servers {expected:?} of {app}"), |state, _, _| {
             state.is_some_and(|state| {
                 state.apps.iter().any(|a| &*a.app.id == app)
                     && servers_of(state, app, "default") == expected
@@ -142,7 +154,7 @@ impl Watcher {
     }
 
     fn report(&self) -> &str {
-        self.outage.as_deref().unwrap_or_default()
+        self.report.as_deref().unwrap_or_default()
     }
 }
 
@@ -576,10 +588,10 @@ async fn swarm_down_node_tasks_not_served() {
     watcher
         .until(
             "the task of the down node is gone and reported",
-            |state, outage| {
+            |state, _, report| {
                 state.is_some_and(|state| {
                     servers_of(state, "shop", "default") == ["http://10.4.0.5:8080"]
-                }) && outage.is_some_and(|why| why.contains("its node node-2 is not ready"))
+                }) && report.is_some_and(|why| why.contains("its node node-2 is not ready"))
             },
         )
         .await;

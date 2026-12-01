@@ -60,6 +60,7 @@ struct Watcher {
     task: JoinHandle<()>,
     state: Option<State>,
     outage: Option<String>,
+    report: Option<String>,
     /// Every state the source sent, as app ids.
     states: Vec<Vec<String>>,
     /// Every outage text the source sent.
@@ -75,14 +76,23 @@ impl Watcher {
             task: tokio::spawn(source.run(tx)),
             state: None,
             outage: None,
+            report: None,
             states: Vec::new(),
             outages: Vec::new(),
         }
     }
 
-    async fn until(&mut self, what: &str, done: impl Fn(Option<&State>, Option<&str>) -> bool) {
+    async fn until(
+        &mut self,
+        what: &str,
+        done: impl Fn(Option<&State>, Option<&str>, Option<&str>) -> bool,
+    ) {
         let wait = async {
-            while !done(self.state.as_ref(), self.outage.as_deref()) {
+            while !done(
+                self.state.as_ref(),
+                self.outage.as_deref(),
+                self.report.as_deref(),
+            ) {
                 let update = self.rx.recv().await.expect("the source keeps running");
                 assert_eq!(&*update.source, "consul");
                 match update.body {
@@ -90,11 +100,13 @@ impl Watcher {
                         self.states.push(ids(&state));
                         self.state = Some(state);
                         self.outage = None;
+                        self.report = None;
                     }
                     UpdateBody::Outage(why) => {
                         self.outages.push(why.to_string());
                         self.outage = Some(why.to_string());
                     }
+                    UpdateBody::Report(why) => self.report = Some(why.to_string()),
                 }
             }
         };
@@ -109,7 +121,7 @@ impl Watcher {
 
     async fn wait_ids(&mut self, expected: &[&str]) -> State {
         let expected: Vec<String> = expected.iter().map(|id| (*id).to_owned()).collect();
-        self.until(&format!("apps {expected:?}"), |state, _| {
+        self.until(&format!("apps {expected:?}"), |state, _, _| {
             state.is_some_and(|state| ids(state) == expected)
         })
         .await;
@@ -117,7 +129,7 @@ impl Watcher {
     }
 
     async fn wait_outage(&mut self, needle: &str) {
-        self.until(&format!("an outage naming {needle}"), |_, outage| {
+        self.until(&format!("an outage naming {needle}"), |_, outage, _| {
             outage.is_some_and(|why| why.contains(needle))
         })
         .await;
@@ -128,9 +140,9 @@ impl Watcher {
         let expected: Vec<String> = expected.iter().map(|id| (*id).to_owned()).collect();
         self.until(
             &format!("apps {expected:?} and a report naming {needle}"),
-            |state, outage| {
+            |state, _, report| {
                 state.is_some_and(|state| ids(state) == expected)
-                    && outage.is_some_and(|why| why.contains(needle))
+                    && report.is_some_and(|why| why.contains(needle))
             },
         )
         .await;
@@ -140,7 +152,8 @@ impl Watcher {
     /// Waits for a state in which `check` holds, within [`PROMPT`] of now.
     async fn promptly(&mut self, what: &str, check: impl Fn(&State) -> bool) {
         let started = Instant::now();
-        self.until(what, |state, _| state.is_some_and(&check)).await;
+        self.until(what, |state, _, _| state.is_some_and(&check))
+            .await;
         assert!(
             started.elapsed() < PROMPT,
             "{what} took {:?}, a blocking query answers at once",
@@ -149,7 +162,7 @@ impl Watcher {
     }
 
     fn report(&self) -> &str {
-        self.outage.as_deref().unwrap_or_default()
+        self.report.as_deref().unwrap_or_default()
     }
 }
 
@@ -659,7 +672,7 @@ async fn consul_reconnects() {
     consul.register(web("web-2", "web", "10.4.0.2", "web.acme.test"));
     consul.restart().await;
     watcher
-        .until("the change made during the outage", |state, _| {
+        .until("the change made during the outage", |state, _, _| {
             state.is_some_and(|state| servers_of(state, "web", "default").len() == 2)
         })
         .await;
@@ -733,9 +746,9 @@ async fn consul_watch_caps() {
     }));
     let mut watcher = Watcher::start(&consul_config(&consul.url(), "", ""));
     watcher
-        .until("512 apps and both caps reported", |state, outage| {
+        .until("512 apps and both caps reported", |state, _, report| {
             state.is_some_and(|state| state.apps.len() == 512)
-                && outage.is_some_and(|why| {
+                && report.is_some_and(|why| {
                     why.contains("89 services are not watched") && why.contains("service big")
                 })
         })
@@ -1339,7 +1352,13 @@ async fn consul_acl_change_keeps_the_last_state() {
     consul.require_token("secret");
     watcher.wait_outage("Permission denied").await;
     assert_eq!(ids(watcher.state.as_ref().expect("a state")), ["a", "b"]);
-    assert!(watcher.report().contains("403"), "{}", watcher.report());
+    let outage = watcher.outage.as_deref().unwrap_or_default();
+    assert!(outage.contains("403"), "{outage}");
+    assert_eq!(
+        watcher.report(),
+        "",
+        "a failed query is an outage, not a report"
+    );
 }
 
 // ---- configuration ---------------------------------------------------------------------------
