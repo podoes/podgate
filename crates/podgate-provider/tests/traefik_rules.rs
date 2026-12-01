@@ -991,6 +991,16 @@ fn traefik_middleware_labels() {
             json!({ "type": "basic_auth", "users": ["test:$2y$05$abc"], "realm": "private", "remove_header": true }),
         ),
         (
+            "buffering",
+            vec![("maxrequestbodybytes", "1048576")],
+            json!({ "type": "buffering", "max_request_body_bytes": 1_048_576 }),
+        ),
+        (
+            "buffering",
+            vec![("maxresponsebodybytes", "2048")],
+            json!({ "type": "buffering", "max_response_body_bytes": 2048, "buffer_response": true }),
+        ),
+        (
             "retry",
             vec![("attempts", "3"), ("initialinterval", "250ms")],
             json!({ "type": "retry", "attempts": 3, "initial_interval_ms": 250 }),

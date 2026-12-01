@@ -63,6 +63,7 @@ pub(super) fn build<'a>(
         "ratelimit" => ("rate_limit", rate_limit(&mut reader)),
         "ipallowlist" => ("ip_allow_list", ip_allow_list(&mut reader)),
         "basicauth" => ("basic_auth", basic_auth(&mut reader)),
+        "buffering" => ("buffering", buffering(&mut reader)),
         "retry" => ("retry", retry(&mut reader)),
         "circuitbreaker" => ("circuit_breaker", circuit_breaker(&mut reader)),
         other => {
@@ -473,6 +474,22 @@ fn basic_auth(reader: &mut Reader<'_>) -> Config {
     }
     if let Some(remove) = reader.boolean("removeheader") {
         put(&mut config, "remove_header", remove);
+    }
+    config
+}
+
+/// Traefik's `buffering` holds every body in memory. Only the limits translate: a response limit
+/// needs `buffer_response` in podgate, so it sets it; the request is not held (podgate holds at
+/// most 64 KiB of it) but counted against its limit. `mem*bodybytes` and `retryexpression` have
+/// no equivalent and are refused by the caller as unused labels.
+fn buffering(reader: &mut Reader<'_>) -> Config {
+    let mut config = Config::new();
+    if let Some(max) = reader.number::<u64>("maxrequestbodybytes") {
+        put(&mut config, "max_request_body_bytes", max);
+    }
+    if let Some(max) = reader.number::<u64>("maxresponsebodybytes") {
+        put(&mut config, "max_response_body_bytes", max);
+        put(&mut config, "buffer_response", true);
     }
     config
 }
