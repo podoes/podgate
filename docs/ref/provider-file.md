@@ -55,7 +55,7 @@ The source polls every `poll_ms`; it uses no new dependency and behaves the same
 
 A file that cannot be read or parsed keeps its last good content, is reported as a report of the source (`UpdateBody::Report`, `Status::reports`, a warning in the log; not an outage) naming the file and the error with its line, and does not block the other files, whose edits continue to be pushed. When the file parses again, the next state clears the report. A file that was never good contributes nothing until it is.
 
-`check` and `print` run one pass and fail on an outage, so a broken file at startup is an error there.
+`check` and `print` run one pass and fail on an outage. A broken file that was never good is one (the first scan sends no state until every file has parsed), so it is an error there. A file that has last good content and is reported is not: the pass uses that content.
 
 ## Why not inotify
 

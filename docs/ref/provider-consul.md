@@ -131,7 +131,7 @@ An instance that asks to be used but is not is named in a report (`UpdateBody::R
 service web instance web-2 on node n2: unknown label podgate.hosts: ...; service api instance api-1 on node n1: address "api.internal" is not an IP address ...
 ```
 
-The next state replaces it. A Consul that cannot be reached, answers an error (a `403` from an ACL change, a `500` from a datacenter with no leader) or sends something unparsable is an outage too: the last state stays in force, an outage never means "no services", and the source retries with backoff. When only some queries fail, the others keep delivering and the failing ones keep their last data; the report groups the errors by text and names the first few queries. `print` and `check` run one pass and fail on an outage, so a start with Consul down is an error there.
+The next state replaces it. A Consul that cannot be reached, answers an error (a `403` from an ACL change, a `500` from a datacenter with no leader) or sends something unparsable is an outage too: the last state stays in force, an outage never means "no services", and the source retries with backoff. When only some queries fail, the others keep delivering and the failing ones keep their last data; the report groups the errors by text and names the first few queries. `print` and `check` run one pass and fail on an outage, so a start with Consul down is an error there. A report does not fail the pass.
 
 ## Token and ACLs
 

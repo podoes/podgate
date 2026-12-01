@@ -836,7 +836,10 @@ impl Engine {
     /// # Errors
     ///
     /// [`CollectError`] when a source does not report within `wait`, or reports an outage:
-    /// a partial merge would mislead.
+    /// a partial merge would mislead. A report (something a source left out of a state that is
+    /// current) is applied like a state and lands in [`Status::reports`]; it does not fail the
+    /// pass, because the pass ends once every source has a state and a report sent right after
+    /// it may not have arrived.
     pub async fn first_pass(&mut self, wait: Duration) -> Result<Merged, CollectError> {
         if let Some(settings) = &self.config.acme {
             let view = acme::offline_view(settings).map_err(|err| {
@@ -864,7 +867,7 @@ impl Engine {
                     .unwrap_or_default();
                 return Err(CollectError::Timeout(missing.into()));
             };
-            if let UpdateBody::Outage(error) | UpdateBody::Report(error) = &update.body {
+            if let UpdateBody::Outage(error) = &update.body {
                 return Err(CollectError::Outage {
                     name: update.source,
                     error: error.clone(),
