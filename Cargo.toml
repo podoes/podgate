@@ -13,7 +13,7 @@ publish = false
 [package]
 name = "podgate"
 description = "Memory-safe reverse proxy for our PaaS, built on Pingora"
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -46,7 +46,7 @@ md-5 = "0.11.0"
 miniz_oxide = "0.9.1"
 pingora = { version = "0.9", features = ["proxy", "lb", "rustls"] }
 pingora-ketama = "0.9"
-podgate-model = { version = "0.2.0", path = "crates/podgate-model", features = ["schema"] }
+podgate-model = { version = "0.2.1", path = "crates/podgate-model", features = ["schema"] }
 prost = "0.14"
 rcgen = { version = "0.14.10", default-features = false, features = ["ring", "pem"] }
 regex = "1.13.2"
@@ -77,7 +77,7 @@ h2 = "0.4.20"
 h3 = "0.0.8"
 h3-quinn = "0.0.10"
 rustls-platform-verifier = "0.7.1"
-podgate-rule = { version = "0.2.0", path = "crates/podgate-rule" }
+podgate-rule = { version = "0.2.1", path = "crates/podgate-rule" }
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 
 [features]
