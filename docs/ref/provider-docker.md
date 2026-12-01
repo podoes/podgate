@@ -21,7 +21,7 @@ resync_secs = 30
 | Key | Default | Meaning |
 |---|---|---|
 | `socket` | `/var/run/docker.sock` | The daemon's unix socket. Podman: `/run/podman/podman.sock` (rootful) or `$XDG_RUNTIME_DIR/podman/podman.sock` (rootless), its Docker-compatible API. |
-| `network` | required | The network whose container addresses podgate can reach. A name, or a list of names; the first one a container has an address on gives its server. A network the daemon does not have is reported. |
+| `network` | required | The network whose container addresses podgate can reach. A name, or a list of names; the first one a container has an address on gives its server. An entry ending in `*` is a prefix (`podkit-env-*`) that matches the networks a container is on, in name order; it cannot be used with `tenant_from = "network"`. A container may put `traefik.docker.network=<name>` to be reached on that one of these networks; a name the source does not list, or that the container has no address on, rejects the container with a report. A network the daemon does not have is reported (patterns are not checked). |
 | `tenant_from` | `fixed` | Where a container's tenant comes from: `fixed`, `network` or `label` (below). |
 | `tenant` | `default` | For `fixed`, the tenant of every container. For `label`, the tenant of a container that names none. Not allowed with `network`. |
 | `network_tenants` | none | For `network` only: `{ "net-a" = "acme" }`. Every network in `network` needs an entry and no other network may appear. |

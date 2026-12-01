@@ -205,6 +205,74 @@ fn merged_apps(merged: &Merged) -> Vec<(String, String)> {
 // ---- labels to apps --------------------------------------------------------------------------
 
 #[tokio::test]
+async fn network_patterns_and_the_network_label_pick_the_address() {
+    let docker = FakeDocker::start();
+    let labelled = |name: &str, label: Option<&str>| {
+        let mut ctr = web(name, "10.1.0.5", "a.acme.test")
+            .network("podkit-env-7", "10.7.0.5")
+            .label("podgate.app", name);
+        if let Some(label) = label {
+            ctr = ctr.label("traefik.docker.network", label);
+        }
+        ctr
+    };
+    // `web` puts the container on "podgate"; the source lists only the pattern.
+    docker.add(labelled("by-pattern", None));
+    docker.add(labelled("by-label", Some("podkit-env-7")));
+    docker.add(labelled("outside", Some("podgate")));
+    let mut watcher = Watcher::start(&docker_config(
+        docker.path(),
+        "",
+        "network = [\"podkit-env-*\"]",
+    ));
+    let state = watcher
+        .wait_ids_and_report(&["by-label", "by-pattern"], "not a network of the source")
+        .await;
+    for id in ["by-pattern", "by-label"] {
+        let json = app_json(&state, id);
+        assert_eq!(
+            json["revisions"][0]["services"][0]["servers"],
+            json!([{ "url": "http://10.7.0.5:8080" }]),
+            "{id}"
+        );
+    }
+    assert!(
+        state
+            .apps
+            .iter()
+            .all(|app| &*app.origin.object != "outside"),
+        "a label cannot pick a network the source does not list"
+    );
+}
+
+#[tokio::test]
+async fn the_network_label_beats_listing_order_on_two_matching_networks() {
+    let docker = FakeDocker::start();
+    // podkit's shape: the environment network and the system network, both listed.
+    docker.add(
+        Ctr::new("app-1")
+            .network("podkit", "10.1.0.5")
+            .network("podkit-env-7", "10.7.0.5")
+            .labels(&[
+                ("podgate.enable", "true"),
+                ("podgate.host", "a.acme.test"),
+                ("podgate.port", "8080"),
+                ("traefik.docker.network", "podkit-env-7"),
+            ]),
+    );
+    let mut watcher = Watcher::start(&docker_config(
+        docker.path(),
+        "",
+        "network = [\"podkit\", \"podkit-env-*\"]",
+    ));
+    let state = watcher.wait_ids(&["app-1"]).await;
+    assert_eq!(
+        app_json(&state, "app-1")["revisions"][0]["services"][0]["servers"],
+        json!([{ "url": "http://10.7.0.5:8080" }])
+    );
+}
+
+#[tokio::test]
 async fn containers_of_one_traefik_service_are_one_app() {
     let docker = FakeDocker::start();
     for (name, address, created) in [
@@ -984,7 +1052,7 @@ async fn events_trigger_update() {
         .expect("the list count settles");
     // Events that cannot change which containers serve do not cause a list.
     let lists = docker.lists();
-    docker.emit(&json!({ "Type": "network", "Action": "connect" }));
+    docker.emit(&json!({ "Type": "network", "Action": "create" }));
     docker.emit(&json!({ "Type": "container", "Action": "exec_start: sh" }));
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(
@@ -992,6 +1060,15 @@ async fn events_trigger_update() {
         lists,
         "unrelated events are not a reason to list"
     );
+    // A container that joins a network changes its address.
+    docker.emit(&json!({ "Type": "network", "Action": "connect" }));
+    tokio::time::timeout(PROMPT, async {
+        while docker.lists() == lists {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a network connect is a reason to list");
 }
 
 /// A container of app `shop` in `revision`, serving `host` on the `podgate` network.

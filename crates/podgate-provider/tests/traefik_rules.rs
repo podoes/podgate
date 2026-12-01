@@ -1354,7 +1354,7 @@ async fn traefik_labels_reach_the_docker_source() {
     let config = docker_config(docker.path(), "network = \"podgate\"");
     let (state, report) = settled(
         &config,
-        &["app-7-1", "half"],
+        &["app-7", "s"],
         &[
             "container half",
             "traefik.http.routers.bad.rule",
@@ -1375,14 +1375,14 @@ async fn traefik_labels_reach_the_docker_source() {
         )
         .expect("json")
     };
-    let podkit = app("app-7-1");
+    let podkit = app("app-7");
     assert_eq!(podkit["routers"].as_array().map(Vec::len), Some(2));
     assert_eq!(podkit["tls"]["mode"], "acme");
     assert_eq!(
         podkit["revisions"][0]["services"][0]["servers"],
         json!([{ "url": "http://10.4.0.7:3000" }])
     );
-    let half = app("half");
+    let half = app("s");
     assert_eq!(
         half["routers"].as_array().map(|routers| routers
             .iter()
