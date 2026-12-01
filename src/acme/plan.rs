@@ -168,13 +168,20 @@ pub struct Plan {
 
 impl Plan {
     /// Compiles the ACME view of `snapshot`. `claims[i]` are the literal host patterns the
-    /// routers of `snapshot.apps[i]` claim. `Snapshot.acme` absent gives the empty plan.
+    /// routers of `snapshot.apps[i]` claim; `orderable[i]` are the ones among them that need a
+    /// certificate, those of routers that listen on an https entry point. A claimed host that is
+    /// not orderable still belongs to the app (renewals, TLS-ALPN answers) but is never ordered.
+    /// `Snapshot.acme` absent gives the empty plan.
     ///
     /// # Errors
     ///
     /// [`PlanError`] for an unusable `acme` field or a certificate whose validity cannot be
     /// read. Hosts are checked by the table compiler before this runs.
-    pub fn compile(snapshot: &Snapshot, claims: &[Vec<HostPattern>]) -> Result<Self, PlanError> {
+    pub fn compile(
+        snapshot: &Snapshot,
+        claims: &[Vec<HostPattern>],
+        orderable: &[Vec<HostPattern>],
+    ) -> Result<Self, PlanError> {
         let Some(acme) = &snapshot.acme else {
             return Ok(Self::default());
         };
@@ -201,9 +208,10 @@ impl Plan {
             settings: Some(acme.clone()),
             ..Self::default()
         };
-        for (app, patterns) in snapshot.apps.iter().zip(claims) {
+        for (index, (app, patterns)) in snapshot.apps.iter().zip(claims).enumerate() {
             let challenge = app.tls.challenge;
             let mut hosts: Vec<Box<str>> = Vec::new();
+            let orderable_hosts = orderable.get(index);
             for pattern in patterns {
                 let (shown, orderable): (Box<str>, bool) = match pattern {
                     HostPattern::Exact(name) => (name.clone(), true),
@@ -212,7 +220,9 @@ impl Plan {
                         challenge == ChallengeKind::Dns01,
                     ),
                 };
-                if orderable && !hosts.contains(&shown) {
+                let needs_certificate =
+                    orderable_hosts.is_some_and(|hosts: &Vec<HostPattern>| hosts.contains(pattern));
+                if orderable && needs_certificate && !hosts.contains(&shown) {
                     hosts.push(shown);
                 }
                 let claim = Claim {
@@ -512,7 +522,7 @@ mod test {
                     .collect()
             })
             .collect();
-        Plan::compile(snapshot, &claims)
+        Plan::compile(snapshot, &claims, &claims)
     }
 
     const ACME: &str = r#"{"issuer_node": "n1", "directory_url": "https://ca.test/dir"}"#;
@@ -530,7 +540,7 @@ mod test {
     fn acme_plan_is_empty_without_settings() {
         let snapshot: Snapshot =
             serde_json::from_str(r#"{"version": 1, "tenants": [], "apps": []}"#).expect("valid");
-        let plan = Plan::compile(&snapshot, &[]).expect("compiles");
+        let plan = Plan::compile(&snapshot, &[], &[]).expect("compiles");
         assert!(plan.settings().is_none());
         assert!(!plan.on_demand_enabled());
         assert!(plan.missing().is_empty());
@@ -560,6 +570,23 @@ mod test {
         assert!(plan.is_on_demand("x.p.test"));
         assert!(!plan.is_on_demand("a.test"));
         assert!(!plan.is_on_demand("x.q.test"));
+    }
+
+    #[test]
+    fn acme_plan_orders_only_the_orderable_hosts_but_claims_them_all() {
+        let apps = app("a", "acme", r#""a.test", "b.test""#);
+        let snapshot = snapshot(ACME, &apps, "");
+        let host = |name: &str| HostPattern::parse(name).expect("a host");
+        let claims = vec![vec![host("a.test"), host("b.test")]];
+        // `a.test` is on a plain-HTTP router, `b.test` on an https one.
+        let plan = Plan::compile(&snapshot, &claims, &[vec![host("b.test")]]).expect("compiles");
+        let wanted: Vec<_> = plan.missing().into_iter().map(|w| w.hosts).collect();
+        assert_eq!(wanted, vec![vec![Box::<str>::from("b.test")]]);
+        // Still the app's, so TLS-ALPN answers and renewals see it.
+        assert!(plan.claimed.lookup("a.test").is_some());
+        // No https router at all: nothing is ordered.
+        let plan = Plan::compile(&snapshot, &claims, &[Vec::new()]).expect("compiles");
+        assert!(plan.missing().is_empty());
     }
 
     #[test]
@@ -638,7 +665,7 @@ mod test {
     fn dns01_plan_knows_confirmed_records_by_name_and_value() {
         let acme = r#"{"issuer_node": "n1", "directory_url": "https://ca.test/dir",
             "dns_ready": [{"name": "_ACME-challenge.A.test.", "value": "v1"}]}"#;
-        let plan = Plan::compile(&snapshot(acme, "", ""), &[]).expect("compiles");
+        let plan = Plan::compile(&snapshot(acme, "", ""), &[], &[]).expect("compiles");
         assert!(plan.dns_ready("_acme-challenge.a.test", "v1"));
         assert!(!plan.dns_ready("_acme-challenge.a.test", "v2"));
         assert!(!plan.dns_ready("_acme-challenge.b.test", "v1"));
@@ -654,7 +681,7 @@ mod test {
             let acme = format!(
                 r#"{{"issuer_node": "n1", "directory_url": "https://ca.test/dir", "dns_ready": [{ready}]}}"#
             );
-            let err = Plan::compile(&snapshot(&acme, "", ""), &[]).expect_err("rejected");
+            let err = Plan::compile(&snapshot(&acme, "", ""), &[], &[]).expect_err("rejected");
             assert!(
                 matches!(
                     err,
@@ -682,7 +709,7 @@ mod test {
             r#"{"issuer_node": "n1", "directory_url": "https://ca.test/dir",
                 "requested_hosts": ["*.a.test"]}"#,
         ] {
-            let err = Plan::compile(&snapshot(acme, "", ""), &[]).expect_err("rejected");
+            let err = Plan::compile(&snapshot(acme, "", ""), &[], &[]).expect_err("rejected");
             assert!(matches!(err, PlanError::Invalid { .. }), "{acme}: {err}");
         }
     }
@@ -691,7 +718,7 @@ mod test {
     fn acme_plan_serves_challenges_by_token() {
         let acme = r#"{"issuer_node": "n1", "directory_url": "https://ca.test/dir",
             "challenges": [{"token": "tok-1_A", "key_authorization": "tok-1_A.thumb"}]}"#;
-        let plan = Plan::compile(&snapshot(acme, "", ""), &[]).expect("compiles");
+        let plan = Plan::compile(&snapshot(acme, "", ""), &[], &[]).expect("compiles");
         assert_eq!(plan.challenge("tok-1_A"), Some("tok-1_A.thumb"));
         assert_eq!(plan.challenge("other"), None);
     }

@@ -916,7 +916,7 @@ async fn podkit_acme_walkthrough() {
         .filter_map(Value::as_str)
         .collect();
     hosts.sort_unstable();
-    assert_eq!(hosts, [CUSTOM_HOST, PLATFORM_HOST], "{issued}");
+    assert_eq!(hosts, [CUSTOM_HOST], "{issued}");
     assert!(!agent.challenges.is_empty());
 
     // 5. The agent stores the certificate and pushes it; the challenges are done with.
