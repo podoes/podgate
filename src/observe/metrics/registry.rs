@@ -398,6 +398,7 @@ impl Registry {
             &services,
         );
         render_retries(out, &services);
+        render_bytes(out, &services);
         render_servers(out, live);
         render_certificates(out, live);
 
@@ -582,6 +583,32 @@ fn render_retries(out: &mut String, services: &[(Key, Arc<Series>)]) {
         if retries > 0 {
             let labels = text::labels(&[("app", &*key.app), ("service", &*key.name)]);
             text::sample(out, name, &labels, retries);
+        }
+    }
+}
+
+/// The body bytes of each service that has answered a request: received from clients and sent
+/// back, as the access log counts them.
+fn render_bytes(out: &mut String, services: &[(Key, Arc<Series>)]) {
+    for (name, help, sent) in [
+        (
+            "podgate_service_requests_bytes_total",
+            "Request body bytes received from clients, per service.",
+            false,
+        ),
+        (
+            "podgate_service_responses_bytes_total",
+            "Response body bytes sent to clients, per service.",
+            true,
+        ),
+    ] {
+        text::header(out, name, "counter", help);
+        for (key, series) in services {
+            if series.total() > 0 {
+                let (received, answered) = series.bytes();
+                let labels = text::labels(&[("app", &*key.app), ("service", &*key.name)]);
+                text::sample(out, name, &labels, if sent { answered } else { received });
+            }
         }
     }
 }

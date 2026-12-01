@@ -68,7 +68,7 @@ fn metrics_hot_path_allocates_nothing() {
     let matched = Some(Matched { app: 0, router: 0 });
 
     // Prove the handles are really there, so the loop below measures a recording.
-    InFlight::begin(&entry).finish(&table, matched, true, 200);
+    InFlight::begin(&entry).finish(&table, matched, true, 200, (0, 0));
     let route = table
         .series()
         .route(Matched { app: 0, router: 0 })
@@ -79,8 +79,8 @@ fn metrics_hot_path_allocates_nothing() {
     let before = ALLOCATIONS.load(Ordering::Relaxed);
     for status in (0..1000_u16).map(|n| [200, 404, 503][usize::from(n % 3)]) {
         let request = InFlight::begin(&entry);
-        request.finish(&table, matched, true, status);
-        request.finish(&table, None, false, status);
+        request.finish(&table, matched, true, status, (0, 0));
+        request.finish(&table, None, false, status, (0, 0));
     }
     let allocated = ALLOCATIONS.load(Ordering::Relaxed) - before;
     assert_eq!(

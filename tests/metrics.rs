@@ -181,6 +181,49 @@ async fn metrics_request_counts_by_router() {
 }
 
 #[tokio::test]
+async fn metrics_service_bytes_count_request_and_response_bodies() {
+    let podgate = Podgate::start().await;
+    let backend = upstream().await;
+    let pushed = podgate
+        .push_snapshot(&snapshot(
+            1,
+            &[app("a.test", &["a.test"], &[serving("r1", backend)])],
+        ))
+        .await;
+    assert_eq!(pushed.status, 200);
+    assert_eq!(podgate.get("a.test", "/x").await.status, 200);
+    let mut stream = tokio::net::TcpStream::connect(podgate.proxy_addr)
+        .await
+        .expect("connect to the proxy");
+    stream
+        .write_all(
+            b"POST /x HTTP/1.1\r\nHost: a.test\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+        )
+        .await
+        .expect("send");
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).await.expect("answer");
+
+    let body = scrape(&podgate).await;
+    assert_eq!(
+        value(
+            &body,
+            "podgate_service_requests_bytes_total{app=\"a.test\",service=\"web\"}"
+        ),
+        Some(5.0),
+        "{body}"
+    );
+    assert_eq!(
+        value(
+            &body,
+            "podgate_service_responses_bytes_total{app=\"a.test\",service=\"web\"}"
+        ),
+        Some(4.0),
+        "two requests, each answered with the 2 bytes `ok`: {body}"
+    );
+}
+
+#[tokio::test]
 async fn metrics_latency_histogram_buckets_end_to_end() {
     let podgate = Podgate::start().await;
     let backend = upstream().await;
@@ -520,7 +563,13 @@ fn render(table: &TableHandle) -> String {
 
 /// Finishes one request that matched router `router` of app `app` and was answered `status`.
 fn hit(table: &TableHandle, entry: &Arc<EntrySeries>, app: usize, router: usize, status: u16) {
-    InFlight::begin(entry).finish(&table.load(), Some(Matched { app, router }), true, status);
+    InFlight::begin(entry).finish(
+        &table.load(),
+        Some(Matched { app, router }),
+        true,
+        status,
+        (0, 0),
+    );
 }
 
 const SERVER: &str = "http://10.0.0.1:80";

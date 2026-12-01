@@ -64,6 +64,7 @@ impl InFlight {
         matched: Option<Matched>,
         routed: bool,
         status: u16,
+        bytes: (u64, u64),
     ) {
         let elapsed = self.started.elapsed();
         self.entry.requests.record(status, elapsed);
@@ -73,6 +74,7 @@ impl InFlight {
         route.router().record(status, elapsed);
         if routed {
             route.service().record(status, elapsed);
+            route.service().add_bytes(bytes.0, bytes.1);
         }
     }
 }

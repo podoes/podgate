@@ -38,10 +38,13 @@ pub struct Series {
     buckets: [AtomicU64; BUCKETS],
     sum_micros: AtomicU64,
     retries: AtomicU64,
+    bytes_in: AtomicU64,
+    bytes_out: AtomicU64,
 }
-// 160: five classes, thirteen buckets, the sum and the retry counter, 8 bytes each.
+// 176: five classes, thirteen buckets, the sum, the retry counter and the two byte counters, 8
+// bytes each. Only a service series reads the byte counters; sharing the type keeps one shape.
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<Series>() == 160);
+const _: () = assert!(std::mem::size_of::<Series>() == 176);
 
 impl Series {
     /// Counts one finished request that was answered with `status` after `elapsed`. A status
@@ -58,6 +61,12 @@ impl Series {
             count.fetch_add(1, Ordering::Relaxed);
         }
         self.sum_micros.fetch_add(micros, Ordering::Relaxed);
+    }
+
+    /// Adds the body bytes one finished request received from the client and sent back.
+    pub fn add_bytes(&self, received: u64, sent: u64) {
+        self.bytes_in.fetch_add(received, Ordering::Relaxed);
+        self.bytes_out.fetch_add(sent, Ordering::Relaxed);
     }
 
     /// Counts one retry of a request against this series (a service).
@@ -91,6 +100,14 @@ impl Series {
         self.sum_micros.load(Ordering::Relaxed)
     }
 
+    /// Request and response body bytes counted so far.
+    pub(super) fn bytes(&self) -> (u64, u64) {
+        (
+            self.bytes_in.load(Ordering::Relaxed),
+            self.bytes_out.load(Ordering::Relaxed),
+        )
+    }
+
     /// The retries counted so far.
     pub(super) fn retries(&self) -> u64 {
         self.retries.load(Ordering::Relaxed)
@@ -100,6 +117,14 @@ impl Series {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn metrics_bytes_add_up_per_direction() {
+        let series = Series::default();
+        series.add_bytes(10, 100);
+        series.add_bytes(5, 0);
+        assert_eq!(series.bytes(), (15, 100));
+    }
 
     #[test]
     fn metrics_latency_histogram_buckets() {
