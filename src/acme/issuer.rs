@@ -95,6 +95,15 @@ enum IssueError {
     Deadline,
 }
 
+/// Whether the CA answered that the account does not exist (RFC 8555 section 7.3.1).
+fn account_is_gone(err: &IssueError) -> bool {
+    matches!(
+        err,
+        IssueError::Acme(AcmeError::Api(problem))
+            if problem.r#type.as_deref().is_some_and(|t| t.ends_with(":accountDoesNotExist"))
+    )
+}
+
 /// One certificate to order: the names, and the certificate it replaces.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct JobKey {
@@ -249,6 +258,13 @@ impl Issuer {
                     }
                 }
                 Err(err) => {
+                    if account_is_gone(&err) {
+                        // The CA no longer knows the account (it was deactivated, or the CA lost
+                        // its state): register again, with the same key when the snapshot has one.
+                        tracing::warn!("acme: the CA does not know the account; registering again");
+                        self.account = None;
+                        self.account_retry = None;
+                    }
                     let failures = self.gates.get(&key).map_or(0, |gate| gate.failures) + 1;
                     let wait = BACKOFF_FIRST
                         .saturating_mul(1 << (failures - 1).min(10))
@@ -713,6 +729,53 @@ mod test {
                 }
             }),
         }
+    }
+
+    fn problem(kind: &str) -> IssueError {
+        let json = format!(r#"{{"type": "{kind}", "detail": "x", "status": 400}}"#);
+        IssueError::Acme(AcmeError::Api(
+            serde_json::from_str(&json).expect("a problem"),
+        ))
+    }
+
+    #[test]
+    fn acme_account_does_not_exist_is_recognised_and_nothing_else_is() {
+        assert!(account_is_gone(&problem(
+            "urn:ietf:params:acme:error:accountDoesNotExist"
+        )));
+        assert!(!account_is_gone(&problem(
+            "urn:ietf:params:acme:error:badNonce"
+        )));
+        assert!(!account_is_gone(&IssueError::Deadline));
+    }
+
+    #[tokio::test]
+    async fn acme_a_missing_account_is_dropped_so_the_next_tick_registers_again() {
+        let mut issuer = Issuer {
+            account_retry: Some(Instant::now() + Duration::from_secs(3600)),
+            ..Issuer::default()
+        };
+        let key = JobKey {
+            hosts: ["a.test".into()].into(),
+            replaces: None,
+        };
+        let handle = issuer
+            .orders
+            .spawn(async { Err(problem("urn:ietf:params:acme:error:accountDoesNotExist")) });
+        issuer.running.insert(handle.id(), key.clone());
+        while issuer.running.contains_key(&handle.id()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            issuer.reap();
+        }
+        assert!(issuer.account.is_none());
+        assert!(
+            issuer.account_retry.is_none(),
+            "the retry wait is cleared so the next tick does not wait"
+        );
+        assert!(
+            issuer.blocked(&key, Instant::now()),
+            "the order itself still backs off"
+        );
     }
 
     #[test]
