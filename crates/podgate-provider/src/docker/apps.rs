@@ -64,7 +64,13 @@ pub(super) fn build(
         }
         match candidate(settings, container) {
             Ok(candidate) => {
-                for problem in &candidate.labels.problems {
+                // The source reads this label itself (`candidate`), so it is not a problem.
+                for problem in candidate
+                    .labels
+                    .problems
+                    .iter()
+                    .filter(|problem| !problem.key.eq_ignore_ascii_case(super::NETWORK_LABEL))
+                {
                     built.reports.push(report(container, &problem.to_string()));
                 }
                 groups
@@ -157,14 +163,33 @@ fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candid
         .port
         .ok_or("podgate.port: is required, the port the container listens on")?;
 
-    let reachable: Vec<(&str, std::net::IpAddr)> = settings
-        .networks
+    let mut reachable: Vec<(&str, std::net::IpAddr)> = Vec::new();
+    for entry in &settings.networks {
+        for (network, address) in &container.networks {
+            if super::network_matches(entry, network)
+                && !reachable.iter().any(|(seen, _)| seen == network)
+                && let Some(address) = address
+            {
+                reachable.push((network.as_str(), *address));
+            }
+        }
+    }
+    // The container may say which of the source's networks to use; it cannot name another one.
+    let chosen = container
+        .labels
         .iter()
-        .filter_map(|network| {
-            let address = container.networks.get(network).copied().flatten()?;
-            Some((network.as_str(), address))
-        })
-        .collect();
+        .find(|(key, _)| key.eq_ignore_ascii_case(super::NETWORK_LABEL))
+        .map(|(_, value)| value.trim());
+    if let Some(chosen) = chosen {
+        let Some(at) = reachable.iter().position(|(network, _)| *network == chosen) else {
+            return Err(format!(
+                "{}: {chosen:?} is not a network of the source that the container has an address on",
+                super::NETWORK_LABEL
+            ));
+        };
+        let picked = reachable.remove(at);
+        reachable.insert(0, picked);
+    }
     let Some(&(_, address)) = reachable.first() else {
         let attached: Vec<&str> = container.networks.keys().map(String::as_str).collect();
         return Err(format!(

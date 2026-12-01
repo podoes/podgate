@@ -205,6 +205,47 @@ fn merged_apps(merged: &Merged) -> Vec<(String, String)> {
 // ---- labels to apps --------------------------------------------------------------------------
 
 #[tokio::test]
+async fn network_patterns_and_the_network_label_pick_the_address() {
+    let docker = FakeDocker::start();
+    let labelled = |name: &str, label: Option<&str>| {
+        let mut ctr = web(name, "10.1.0.5", "a.acme.test")
+            .network("podkit-env-7", "10.7.0.5")
+            .label("podgate.app", name);
+        if let Some(label) = label {
+            ctr = ctr.label("traefik.docker.network", label);
+        }
+        ctr
+    };
+    // `web` puts the container on "podgate"; the source lists only the pattern.
+    docker.add(labelled("by-pattern", None));
+    docker.add(labelled("by-label", Some("podkit-env-7")));
+    docker.add(labelled("outside", Some("podgate")));
+    let mut watcher = Watcher::start(&docker_config(
+        docker.path(),
+        "",
+        "network = [\"podkit-env-*\"]",
+    ));
+    let state = watcher
+        .wait_ids_and_report(&["by-label", "by-pattern"], "not a network of the source")
+        .await;
+    for id in ["by-pattern", "by-label"] {
+        let json = app_json(&state, id);
+        assert_eq!(
+            json["revisions"][0]["services"][0]["servers"],
+            json!([{ "url": "http://10.7.0.5:8080" }]),
+            "{id}"
+        );
+    }
+    assert!(
+        state
+            .apps
+            .iter()
+            .all(|app| &*app.origin.object != "outside"),
+        "a label cannot pick a network the source does not list"
+    );
+}
+
+#[tokio::test]
 async fn docker_labels_to_app() {
     let docker = FakeDocker::start();
     docker.add(

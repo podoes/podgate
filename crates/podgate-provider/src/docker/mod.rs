@@ -71,6 +71,17 @@ pub struct DockerConfigError {
     pub reason: Box<str>,
 }
 
+/// The label that picks, among the source's networks, the one a container is reached on.
+pub(crate) const NETWORK_LABEL: &str = "traefik.docker.network";
+
+/// Whether `network` is the entry `pattern` of the `network` key: a name, or a name prefix
+/// followed by `*`.
+pub(crate) fn network_matches(pattern: &str, network: &str) -> bool {
+    pattern
+        .strip_suffix('*')
+        .map_or(pattern == network, |prefix| network.starts_with(prefix))
+}
+
 /// The `network` key: one name or a list of names.
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -92,6 +103,11 @@ impl Networks {
         };
         if networks.is_empty() || networks.iter().any(String::is_empty) {
             return Err("network: must name at least one network".to_owned());
+        }
+        if networks.iter().any(|network| network == "*") {
+            return Err(
+                "network: \"*\" would reach every network; give a prefix before the *".to_owned(),
+            );
         }
         Ok(networks)
     }
@@ -152,6 +168,9 @@ pub(crate) fn tenant_source(
             tenant.unwrap_or_else(|| OWN_TENANT.to_owned()).into(),
         )),
         (TenantFrom::Label, None) => Ok(TenantSource::Label(tenant.map(Into::into))),
+        (TenantFrom::Network, Some(_)) if networks.iter().any(|network| network.ends_with('*')) => {
+            Err("network: a pattern (ending in *) cannot map to a tenant; use tenant_from = \"fixed\" or \"label\"".to_owned())
+        }
         (TenantFrom::Network, Some(mapping)) if tenant.is_none() => {
             let unmapped: Vec<&String> = networks
                 .iter()
@@ -224,7 +243,8 @@ impl TenantSource {
 #[derive(Debug, Clone)]
 struct Settings {
     socket: PathBuf,
-    /// In order of preference: the first one a container has an address on gives its server.
+    /// In order of preference: the first one a container has an address on gives its server. An
+    /// entry ending in `*` is a prefix, which matches the container's networks in name order.
     networks: Vec<String>,
     tenants: TenantSource,
     exposed_by_default: bool,
@@ -369,7 +389,7 @@ impl DockerSource {
         // the per-container reports as well.
         if let Ok(existing) = client.networks().await {
             for network in &self.settings.networks {
-                if !existing.contains(network) {
+                if !network.ends_with('*') && !existing.contains(network) {
                     built
                         .reports
                         .push(format!("network {network:?} does not exist on the daemon").into());
