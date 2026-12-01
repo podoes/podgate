@@ -37,6 +37,15 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.platform }}
           cache-to: type=gha,scope=${{ matrix.platform }},mode=max
+      - name: Smoke test the pushed image on its own architecture
+        run: |
+          id=$(docker run -d --entrypoint /usr/local/bin/podgate "${IMAGE}@${DIGEST}")
+          sleep 3
+          docker logs "$id" 2>&1 | tail -n 5
+          test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+          docker logs "$id" 2>&1 | grep -q '"message":"starting"'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
       - run: |
           mkdir -p /tmp/digests
           touch "/tmp/digests/${DIGEST#sha256:}"
