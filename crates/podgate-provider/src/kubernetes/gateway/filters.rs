@@ -656,7 +656,7 @@ mod test {
                 json!([{ "type": "ExtensionRef", "extensionRef": { "name": "x" } }]),
                 Kind::Http
             )
-            .contains("0076")
+            .contains("Middleware object")
         );
         assert!(refuse(json!([{ "type": "Mystery" }]), Kind::Http).contains("not supported"));
         assert!(

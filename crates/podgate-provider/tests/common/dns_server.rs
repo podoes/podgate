@@ -190,7 +190,11 @@ impl DnsServer {
 }
 
 fn txt_record(at: &Name, value: &str) -> Record {
-    Record::from_rdata(at.clone(), 60, RData::TXT(TXT::new(vec![value.to_owned()])))
+    Record::from_rdata(
+        at.clone(),
+        60,
+        RData::TXT(TXT::try_new(std::iter::once(value.as_bytes())).expect("a short TXT value")),
+    )
 }
 
 fn txt_value(record: &Record) -> Option<String> {
