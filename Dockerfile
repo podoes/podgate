@@ -16,6 +16,7 @@ RUN mkdir -p /out/run/podgate
 
 # distroless/cc has glibc and libgcc, which the default Rust target needs. No shell, no package manager.
 FROM gcr.io/distroless/cc-debian12:nonroot
+LABEL org.opencontainers.image.source="https://github.com/podoes/podgate"
 COPY --from=build /src/target/release/podgate /usr/local/bin/podgate
 COPY --from=build /src/target/release/podgate-provider /usr/local/bin/podgate-provider
 COPY --from=build --chown=nonroot:nonroot /out/run/podgate /run/podgate
