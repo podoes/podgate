@@ -417,6 +417,25 @@ pub(crate) fn build(snapshot: &Snapshot, context: &CompileContext) -> Result<Bui
                 .collect()
         })
         .collect();
+    // Only a router that listens on an https entry point (or on all of them) needs a certificate
+    // for its hosts: a host that is only served over plain HTTP is claimed but never ordered.
+    let serves_tls = |router: &CompiledRouter| match router.entry_points() {
+        None => true,
+        Some(names) => names
+            .iter()
+            .any(|name| context.protocol_of(name) == Some(crate::entry::Protocol::Https)),
+    };
+    let orderable: Vec<Vec<HostPattern>> = routers
+        .iter()
+        .zip(&l4s)
+        .map(|(list, l4)| {
+            list.iter()
+                .filter(|r| serves_tls(r))
+                .flat_map(|r| r.patterns().cloned())
+                .chain(l4.tcp().terminated_claims().cloned())
+                .collect()
+        })
+        .collect();
     let mut rejected = dns01::reject(snapshot, &claims, context);
     rejected.extend(alpn01::reject(snapshot, &claims));
     if !rejected.is_empty() {
@@ -471,7 +490,7 @@ pub(crate) fn build(snapshot: &Snapshot, context: &CompileContext) -> Result<Bui
     Ok(Built {
         apps,
         certificates: CertStore::build(&snapshot.certificates)?,
-        acme: Plan::compile(snapshot, &claims)?,
+        acme: Plan::compile(snapshot, &claims, &orderable)?,
     })
 }
 

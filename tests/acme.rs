@@ -376,6 +376,26 @@ async fn acme_certificate_issued() {
 }
 
 #[tokio::test]
+async fn acme_orders_only_the_hosts_of_https_routers() {
+    let setup = setup().await;
+    let mut app = setup.acme_app("a", &["b.test"]);
+    let mut plain = common::router("plain", json!({ "host": ["a.test"] }), "web");
+    plain["entry_points"] = json!(["web"]);
+    let mut secure = common::router("secure", json!({ "host": ["b.test"] }), "web");
+    secure["entry_points"] = json!(["websecure"]);
+    app["routers"] = json!([plain, secure]);
+    let mut plane = setup.plane(vec![app]);
+    plane.push().await;
+
+    let issued = plane.wait_for("certificate_issued").await;
+    assert_eq!(
+        issued["hosts"],
+        json!(["b.test"]),
+        "the plain-HTTP host is not ordered: {issued}"
+    );
+}
+
+#[tokio::test]
 async fn acme_ari_renewal() {
     let setup = setup().await;
     let mut plane = setup.plane(vec![
