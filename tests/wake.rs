@@ -251,3 +251,37 @@ async fn wake_held_requests_count_against_max_inflight() {
     sleep(Duration::from_millis(200)).await;
     assert_eq!(podgate.get("a.test", "/").await.status, 200);
 }
+
+#[tokio::test]
+async fn scale_to_zero_durations_out_of_range_are_refused() {
+    let podgate = Podgate::start().await;
+    for (idle_secs, wake_timeout_secs, code) in [
+        (0, 20, "scale_to_zero_idle_invalid"),
+        (60, 0, "scale_to_zero_wake_timeout_invalid"),
+        (60, 3601, "scale_to_zero_wake_timeout_invalid"),
+        // `Instant::now() + Duration::from_secs(u64::MAX)` would panic on the first held request.
+        (60, u64::MAX, "scale_to_zero_wake_timeout_invalid"),
+    ] {
+        let pushed = podgate
+            .push_snapshot(&snapshot(
+                1,
+                &[sleepy("a.test", &[], idle_secs, wake_timeout_secs)],
+            ))
+            .await;
+        assert_eq!(
+            pushed.status, 422,
+            "{idle_secs}/{wake_timeout_secs}: {pushed:?}"
+        );
+        let conflicts = pushed.json()["conflicts"].clone();
+        assert_eq!(conflicts.as_array().map(Vec::len), Some(1), "{conflicts}");
+        assert_eq!(conflicts[0]["code"], code, "{conflicts}");
+        assert_eq!(conflicts[0]["app"], "a");
+    }
+    let edges = podgate
+        .push_snapshot(&snapshot(1, &[sleepy("a.test", &[], 1, 3600)]))
+        .await;
+    assert_eq!(
+        edges.status, 200,
+        "1 and 3600 are the inclusive limits: {edges:?}"
+    );
+}

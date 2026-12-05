@@ -44,7 +44,7 @@ Unknown keys are errors, so a misspelt `tenant` cannot move the source's apps to
 |`podgate.tls.challenge`|`http-01` (default), `dns-01` or `tls-alpn-01`: how the issuer proves the app's hosts. `dns-01` is what a wildcard host needs, and the control plane publishes the TXT records (`docs/ref/acme-dns01.md`). Only meaningful with `podgate.tls=acme`.|
 |`podgate.canary`|The app's canary policy as JSON: `revision` (the canary revision, which must be `serving`), `step_percent` (`1..=100`), `interval_secs` (at least `1`) and `max_error_permille` (`1..=1000`). Every field is required and an unknown field rejects the container. See [Canary rollouts](#canary-rollouts).|
 |`podgate.scale_to_zero.idle_secs`|Seconds without a request after which the app sleeps (`App.scale_to_zero`), at least `1`. Required to turn scale-to-zero on; a stopped container with this label keeps the app in the snapshot (see [Scale to zero](#scale-to-zero)).|
-|`podgate.scale_to_zero.wake_timeout_secs`|Seconds a request waits for a sleeping app to wake before `503`, at least `1`. Default `30`. Needs `idle_secs`.|
+|`podgate.scale_to_zero.wake_timeout_secs`|Seconds a request waits for a sleeping app to wake before `503`, `1..=3600`. Default `30`. Needs `idle_secs`.|
 |`podgate.router.<name>.match`|A matcher as JSON, as in `docs/architecture.md` (`### Routers and matchers`). Required for a router.|
 |`podgate.router.<name>.priority`, `.entry_points`, `.chain`, `.service`|Priority (a number), comma separated entry points, comma separated middleware names, and the service name (default `web`).|
 |`podgate.middleware.<name>.type`, `.config`|A middleware of the app: its type, and its fields as a JSON object (default `{}`).|

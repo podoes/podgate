@@ -63,6 +63,9 @@ const DEFAULT_REVISION: &str = "default";
 /// The default of `wake_timeout_secs`, as `podgate_model::ScaleToZero` has it.
 const DEFAULT_WAKE_TIMEOUT_SECS: u64 = 30;
 
+/// The longest the daemon lets a request wait for a sleeping app; it refuses a larger value.
+const MAX_WAKE_TIMEOUT_SECS: u64 = 3600;
+
 /// The router that `podgate.host` stands for.
 const HOST_ROUTER: &str = "default";
 
@@ -301,7 +304,14 @@ impl Draft {
             ["canary"] => self.canary = Some(canary(key, value)?),
             ["scale_to_zero", "idle_secs"] => self.idle_secs = Some(seconds(key, value)?),
             ["scale_to_zero", "wake_timeout_secs"] => {
-                self.wake_timeout_secs = Some(seconds(key, value)?);
+                let wake = seconds(key, value)?;
+                if wake > MAX_WAKE_TIMEOUT_SECS {
+                    return Err(Rejection::invalid(
+                        key,
+                        format!("must be at most {MAX_WAKE_TIMEOUT_SECS} seconds"),
+                    ));
+                }
+                self.wake_timeout_secs = Some(wake);
             }
             ["router", name, field] => {
                 let name = sub_name(key, name)?;
@@ -1272,6 +1282,11 @@ mod test {
             ("podgate.scale_to_zero.idle_secs", "0", "at least 1"),
             ("podgate.scale_to_zero.idle_secs", "-5", "whole number"),
             ("podgate.scale_to_zero.wake_timeout_secs", "0", "at least 1"),
+            (
+                "podgate.scale_to_zero.wake_timeout_secs",
+                "3601",
+                "at most 3600",
+            ),
         ] {
             let mut labels = vec![
                 ("podgate.host", "a.test"),

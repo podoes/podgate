@@ -580,6 +580,10 @@ fn fingerprint(app: &App, routers: &[CompiledRouter], tcp: &l4::tcp::Compiled) -
     router::digest(value.to_string())
 }
 
+/// The longest a request may wait for a sleeping app. It is added to `Instant::now()` in
+/// `wake.rs`, which panics on overflow, and a wait past the request timeout answers nothing.
+const MAX_WAKE_TIMEOUT_SECS: u64 = 3600;
+
 /// Duplicate names, facets that are planned and not built, and entry point policies.
 fn shape(snapshot: &Snapshot, context: &CompileContext, tenants: &HashSet<&str>) -> Vec<Rejected> {
     let mut rejected = Vec::new();
@@ -663,6 +667,29 @@ fn shape(snapshot: &Snapshot, context: &CompileContext, tenants: &HashSet<&str>)
             app.transports.iter().map(|declared| &*declared.name),
             &mut problem,
         );
+        if let Some(policy) = &app.scale_to_zero {
+            if policy.idle_secs == 0 {
+                problem(
+                    "scale_to_zero".to_owned(),
+                    Invalid::new(
+                        "scale_to_zero_idle_invalid",
+                        "scale_to_zero.idle_secs must be at least 1: 0 reports the app idle on every sweep",
+                    ),
+                );
+            }
+            if !(1..=MAX_WAKE_TIMEOUT_SECS).contains(&policy.wake_timeout_secs) {
+                problem(
+                    "scale_to_zero".to_owned(),
+                    Invalid::new(
+                        "scale_to_zero_wake_timeout_invalid",
+                        format!(
+                            "scale_to_zero.wake_timeout_secs must be 1..={MAX_WAKE_TIMEOUT_SECS}, got {}",
+                            policy.wake_timeout_secs
+                        ),
+                    ),
+                );
+            }
+        }
     }
     rejected
 }
