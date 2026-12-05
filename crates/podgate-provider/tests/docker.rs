@@ -1383,14 +1383,18 @@ async fn canary_label_drives_a_two_revision_rollout() {
     );
 
     // The control plane promotes by flipping `revision.state` and recreating the containers:
-    // Docker cannot relabel one. The old revision retires and the app keeps its canary policy.
+    // Docker cannot relabel one. The old revision retires and the new one is recreated without
+    // the canary label. Keeping it would leave the canary with no other serving revision, which
+    // the daemon refuses with `canary_no_baseline`.
     docker.remove("shop-v2");
-    docker.add(
-        shop("shop-v2", "10.4.0.2", "shop.acme.test", "v2", "serving", 2).label(
-            "podgate.canary",
-            r#"{"revision":"v2","step_percent":10,"interval_secs":30,"max_error_permille":20}"#,
-        ),
-    );
+    docker.add(shop(
+        "shop-v2",
+        "10.4.0.2",
+        "shop.acme.test",
+        "v2",
+        "serving",
+        2,
+    ));
     docker.remove("shop-v1");
     docker.add(shop(
         "shop-v1",
@@ -1402,14 +1406,21 @@ async fn canary_label_drives_a_two_revision_rollout() {
     ));
     docker.emit(&docker.container_event("start", "shop-v1"));
     watcher
-        .until("v1 retiring", |state, _, _| {
+        .until("v1 retiring, v2 serving, no canary", |state, _, _| {
             state.is_some_and(|state| {
-                app_json(state, "shop")["revisions"]
+                let app = app_json(state, "shop");
+                let revisions: Vec<(&str, &str)> = app["revisions"]
                     .as_array()
-                    .is_some_and(|revs| {
-                        revs.iter()
-                            .any(|r| r["id"] == "v1" && r["state"] == "retiring")
+                    .expect("revisions")
+                    .iter()
+                    .map(|r| {
+                        (
+                            r["id"].as_str().expect("id"),
+                            r["state"].as_str().expect("state"),
+                        )
                     })
+                    .collect();
+                app["canary"].is_null() && revisions == [("v1", "retiring"), ("v2", "serving")]
             })
         })
         .await;
