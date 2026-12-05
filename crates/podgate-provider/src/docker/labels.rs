@@ -15,6 +15,7 @@
 //! | `podgate.port` | the port the container listens on |
 //! | `podgate.revision`, `podgate.revision.state` | revision id (default `default`) and `serving`, `retiring` or `draining` (default `serving`) |
 //! | `podgate.tls` | `acme` (default) or `on_demand` |
+//! | `podgate.tls.challenge` | `http-01` (default), `dns-01` or `tls-alpn-01` |
 //! | `podgate.router.<name>.{match,priority,entry_points,chain,service}` | a router; `match` is a matcher as JSON |
 //! | `podgate.middleware.<name>.{type,config}` | a middleware; `config` is JSON |
 //! | `podgate.service.<name>.config` | a service of the revision, JSON; `type` defaults to `loadbalancer` |
@@ -41,7 +42,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, SocketAddr};
 
-use podgate_model::{App, Declared, RevisionState, Router, TlsMode};
+use podgate_model::{App, ChallengeKind, Declared, RevisionState, Router, TlsMode};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
@@ -165,6 +166,8 @@ impl Rejection {
 pub struct Definition {
     /// Where certificates come from.
     pub tls: TlsMode,
+    /// How the issuer proves the app's hosts to the CA.
+    pub challenge: ChallengeKind,
     /// The routers, by name.
     pub routers: Vec<Router>,
     /// The middlewares, by name.
@@ -227,6 +230,7 @@ struct Draft {
     revision: Option<Box<str>>,
     state: Option<RevisionState>,
     tls: Option<TlsMode>,
+    challenge: Option<ChallengeKind>,
     hosts: Option<Vec<Box<str>>>,
     routers: BTreeMap<String, RouterDraft>,
     middlewares: BTreeMap<String, MiddlewareDraft>,
@@ -279,6 +283,7 @@ impl Draft {
             ["revision"] => self.revision = Some(identifier(key, value)?),
             ["revision", "state"] => self.state = Some(state(key, value)?),
             ["tls"] => self.tls = Some(tls(key, value)?),
+            ["tls", "challenge"] => self.challenge = Some(challenge(key, value)?),
             ["router", name, field] => {
                 let name = sub_name(key, name)?;
                 self.router_field(key, name, field, value)?;
@@ -555,6 +560,7 @@ impl Draft {
             state: self.state.unwrap_or(RevisionState::Serving),
             definition: Definition {
                 tls: self.tls.unwrap_or(TlsMode::Acme),
+                challenge: self.challenge.unwrap_or_default(),
                 routers,
                 middlewares,
                 transports,
@@ -722,6 +728,18 @@ fn tls(key: &str, value: &str) -> Result<TlsMode, Rejection> {
         _ => Err(Rejection::invalid(
             key,
             "must be acme, on_demand or internal",
+        )),
+    }
+}
+
+fn challenge(key: &str, value: &str) -> Result<ChallengeKind, Rejection> {
+    match value.trim() {
+        "http-01" => Ok(ChallengeKind::Http01),
+        "dns-01" => Ok(ChallengeKind::Dns01),
+        "tls-alpn-01" => Ok(ChallengeKind::TlsAlpn01),
+        _ => Err(Rejection::invalid(
+            key,
+            "must be http-01, dns-01 or tls-alpn-01",
         )),
     }
 }
@@ -991,7 +1009,7 @@ pub fn assemble(id: &str, members: &[Member<'_>]) -> Result<Assembled, Rejection
         "id": id,
         "tenant": tenant,
         "declared_by": "docker",
-        "tls": { "mode": definition.tls },
+        "tls": { "mode": definition.tls, "challenge": definition.challenge },
         "routers": to_value("routers", &definition.routers)?,
         "middlewares": to_value("middlewares", &definition.middlewares)?,
         "transports": to_value("transports", &definition.transports)?,
@@ -1085,6 +1103,30 @@ mod test {
         for key in ["hostname", "server_name", "path", "port", "algorithm"] {
             assert!(!names_a_destination(key), "{key}");
         }
+    }
+
+    #[test]
+    fn tls_challenge_is_read() {
+        let labels = parsed(&[
+            ("podgate.host", "*.a.test"),
+            ("podgate.tls.challenge", "dns-01"),
+        ])
+        .expect("labels");
+        assert_eq!(labels.definition.challenge, ChallengeKind::Dns01);
+        assert_eq!(
+            parsed(&[("podgate.host", "a.test")])
+                .expect("labels")
+                .definition
+                .challenge,
+            ChallengeKind::Http01,
+            "the default challenge is http-01"
+        );
+        assert_eq!(
+            parsed(&[("podgate.host", "a.test"), ("podgate.tls.challenge", "dns"),])
+                .expect_err("an unknown challenge")
+                .code(),
+            "invalid_label"
+        );
     }
 
     #[test]
