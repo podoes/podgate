@@ -1332,6 +1332,89 @@ async fn revision_labels_rolling_deploy() {
         .await;
 }
 
+#[tokio::test]
+async fn canary_label_drives_a_two_revision_rollout() {
+    let docker = FakeDocker::start();
+    docker.add(shop(
+        "shop-v1",
+        "10.4.0.1",
+        "shop.acme.test",
+        "v1",
+        "serving",
+        1,
+    ));
+    // The canary label sits on the newest revision; both revisions serve, so the daemon can
+    // split new sessions between them and ramp v2.
+    docker.add(
+        shop("shop-v2", "10.4.0.2", "shop.acme.test", "v2", "serving", 2).label(
+            "podgate.canary",
+            r#"{"revision":"v2","step_percent":10,"interval_secs":30,"max_error_permille":20}"#,
+        ),
+    );
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    let state = watcher.wait_ids(&["shop"]).await;
+    let app = app_json(&state, "shop");
+    assert_eq!(
+        app["canary"],
+        json!({
+            "revision": "v2",
+            "step_percent": 10,
+            "interval_secs": 30,
+            "max_error_permille": 20,
+        }),
+        "the label is the app's canary policy"
+    );
+    let revisions: Vec<(&str, &str)> = app["revisions"]
+        .as_array()
+        .expect("revisions")
+        .iter()
+        .map(|revision| {
+            (
+                revision["id"].as_str().expect("id"),
+                revision["state"].as_str().expect("state"),
+            )
+        })
+        .collect();
+    assert_eq!(revisions, [("v1", "serving"), ("v2", "serving")]);
+    assert_eq!(
+        servers_of(&state, "shop", "v2"),
+        ["http://10.4.0.2:8080"],
+        "the canary revision has its own server"
+    );
+
+    // The control plane promotes by flipping `revision.state` and recreating the containers:
+    // Docker cannot relabel one. The old revision retires and the app keeps its canary policy.
+    docker.remove("shop-v2");
+    docker.add(
+        shop("shop-v2", "10.4.0.2", "shop.acme.test", "v2", "serving", 2).label(
+            "podgate.canary",
+            r#"{"revision":"v2","step_percent":10,"interval_secs":30,"max_error_permille":20}"#,
+        ),
+    );
+    docker.remove("shop-v1");
+    docker.add(shop(
+        "shop-v1",
+        "10.4.0.1",
+        "shop.acme.test",
+        "v1",
+        "retiring",
+        1,
+    ));
+    docker.emit(&docker.container_event("start", "shop-v1"));
+    watcher
+        .until("v1 retiring", |state, _, _| {
+            state.is_some_and(|state| {
+                app_json(state, "shop")["revisions"]
+                    .as_array()
+                    .is_some_and(|revs| {
+                        revs.iter()
+                            .any(|r| r["id"] == "v1" && r["state"] == "retiring")
+                    })
+            })
+        })
+        .await;
+}
+
 // ---- Podman, outages, GET only ---------------------------------------------------------------
 
 #[tokio::test]

@@ -41,6 +41,7 @@ Unknown keys are errors, so a misspelt `tenant` cannot move the source's apps to
 |`podgate.port`|The port the container listens on. Required: the source does not guess one from the image.|
 |`podgate.revision`, `podgate.revision.state`|The revision id (default `default`) and its state: `serving` (default), `retiring` or `draining`.|
 |`podgate.tls`|`acme` (default), `on_demand` or `internal` (a certificate from the internal CA, `docs/ref/internal-ca.md`).|
+|`podgate.canary`|The app's canary policy as JSON: `revision` (the canary revision, which must be `serving`), `step_percent` (`1..=100`), `interval_secs` (at least `1`) and `max_error_permille` (`1..=1000`). Every field is required and an unknown field rejects the container. See [Canary rollouts](#canary-rollouts).|
 |`podgate.router.<name>.match`|A matcher as JSON, as in `docs/architecture.md` (`### Routers and matchers`). Required for a router.|
 |`podgate.router.<name>.priority`, `.entry_points`, `.chain`, `.service`|Priority (a number), comma separated entry points, comma separated middleware names, and the service name (default `web`).|
 |`podgate.middleware.<name>.type`, `.config`|A middleware of the app: its type, and its fields as a JSON object (default `{}`).|
@@ -68,12 +69,27 @@ A server's address still passes the operator's upstream address policy in the me
 - Only `running` containers count, and when the image defines a health check only `healthy` ones. `created`, `paused`, `restarting`, `exited`, and `starting` or `unhealthy` containers are not servers and are not reported.
 - A container with labels but no address on `network` is skipped with a report. This also covers a container that only sits on another network.
 - All containers of one app and revision are the servers of its services.
-- The containers of one revision must agree on their routing (routers, middlewares, transports, TLS), their services and the revision state. The oldest container (by creation time, then name) is the reference; one that differs is left out and reported.
-- The routing of the app (routers, middlewares, transports, TLS) comes from the newest serving revision, or the newest revision when none serves, so during a rolling deploy the old containers may carry older labels. Every revision contributes its own services.
+- The containers of one revision must agree on their routing (routers, middlewares, transports, TLS, canary), their services and the revision state. The oldest container (by creation time, then name) is the reference; one that differs is left out and reported.
+- The routing of the app (routers, middlewares, transports, TLS, canary) comes from the newest serving revision, or the newest revision when none serves, so during a rolling deploy the old containers may carry older labels. Every revision contributes its own services.
 - Every serving or retiring revision must define the services the routers name, and the transports its services name, because a pinned session must never meet a revision without its route (`unknown_service` in the daemon). A revision that does not is left out and reported. A draining revision gets no requests and is exempt.
 - All revisions get weight `1`: the weight only splits traffic between serving revisions.
 - Containers of one app must belong to one tenant. One that names another is left out and reported.
 - An app's `first_seen` is the creation time of its oldest container when the source first saw it, kept while the app exists, so an older app wins a host conflict.
+
+## Canary rollouts
+
+A two-revision rollout is declared with labels only. The old containers carry `podgate.revision=v1`; the new ones carry `podgate.revision=v2`, and the newest revision also carries `podgate.canary`:
+
+```text
+podgate.revision=v2
+podgate.canary={"revision":"v2","step_percent":10,"interval_secs":30,"max_error_permille":20}
+```
+
+Both revisions are `serving`, so both are in the snapshot with their own servers, and the daemon ramps `v2` from `10` percent of new sessions while its `5xx` rate stays under `20` per thousand. The canary revision's own weight is ignored; the other serving revisions share the rest. The policy is app-level, like `podgate.tls`: the label is read from the newest serving revision, so it belongs on the new containers and the old revision does not need it. Every container of one revision must agree on it, and a JSON field that is not one of the four rejects the container, like any other malformed label.
+
+Promotion and rollback are state flips, not new labels: Docker cannot relabel a container, so the control plane recreates the containers with `podgate.revision.state=retiring` (old) and `serving` (new, without the canary label) to promote, or recreates the canary as `draining`/`retiring` to roll back. Until it does, the daemon keeps the policy from the newest serving revision.
+
+On a regression the daemon emits `canary_regressed` with `app`, `revision` and `error_permille`: `app` and `revision` identify the rollout to undo, and `error_permille` is the observed `5xx` rate over the judged window, which is the reason the canary was pulled back. That is enough for a control plane to flip `revision.state` and recreate the containers; it does not need the label, which only describes the policy.
 
 ## Tenants
 
