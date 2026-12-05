@@ -341,7 +341,10 @@ fn app_of(pairs: &[(&str, &str)], object: &str, tenant: &str) -> SourceApp {
     let member = Member {
         name: "web-1",
         labels: &parsed,
-        server: SocketAddr::from(([10, 4, 0, 5], parsed.port.expect("a port"))),
+        server: Some(SocketAddr::from((
+            [10, 4, 0, 5],
+            parsed.port.expect("a port"),
+        ))),
         claim: &claim,
         created: 1,
     };

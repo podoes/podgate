@@ -112,7 +112,7 @@ pub(super) fn build(source: &str, settings: &Settings, observed: &Observed) -> B
                         Member {
                             name: &server.name,
                             labels: &prepared.labels,
-                            server: server.address,
+                            server: Some(server.address),
                             claim: &server.claim,
                             created: prepared.service.created,
                         },

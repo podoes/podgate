@@ -15,6 +15,7 @@
 //! | `podgate.port` | the port the container listens on |
 //! | `podgate.revision`, `podgate.revision.state` | revision id (default `default`) and `serving`, `retiring` or `draining` (default `serving`) |
 //! | `podgate.tls` | `acme` (default) or `on_demand` |
+//! | `podgate.scale_to_zero.idle_secs`, `.wake_timeout_secs` | sleep with no server after an idle period, and how long a request waits for it |
 //! | `podgate.router.<name>.{match,priority,entry_points,chain,service}` | a router; `match` is a matcher as JSON |
 //! | `podgate.middleware.<name>.{type,config}` | a middleware; `config` is JSON |
 //! | `podgate.service.<name>.config` | a service of the revision, JSON; `type` defaults to `loadbalancer` |
@@ -41,7 +42,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, SocketAddr};
 
-use podgate_model::{App, Declared, RevisionState, Router, TlsMode};
+use podgate_model::{App, Declared, RevisionState, Router, ScaleToZero, TlsMode};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
@@ -54,6 +55,9 @@ const PREFIX: &str = "podgate.";
 pub(crate) const DEFAULT_SERVICE: &str = "web";
 
 const DEFAULT_REVISION: &str = "default";
+
+/// The default of `wake_timeout_secs`, as `podgate_model::ScaleToZero` has it.
+const DEFAULT_WAKE_TIMEOUT_SECS: u64 = 30;
 
 /// The router that `podgate.host` stands for.
 const HOST_ROUTER: &str = "default";
@@ -165,6 +169,8 @@ impl Rejection {
 pub struct Definition {
     /// Where certificates come from.
     pub tls: TlsMode,
+    /// Whether the app sleeps with no upstream, and for how long it waits to wake.
+    pub scale_to_zero: Option<ScaleToZero>,
     /// The routers, by name.
     pub routers: Vec<Router>,
     /// The middlewares, by name.
@@ -227,6 +233,8 @@ struct Draft {
     revision: Option<Box<str>>,
     state: Option<RevisionState>,
     tls: Option<TlsMode>,
+    idle_secs: Option<u64>,
+    wake_timeout_secs: Option<u64>,
     hosts: Option<Vec<Box<str>>>,
     routers: BTreeMap<String, RouterDraft>,
     middlewares: BTreeMap<String, MiddlewareDraft>,
@@ -279,6 +287,10 @@ impl Draft {
             ["revision"] => self.revision = Some(identifier(key, value)?),
             ["revision", "state"] => self.state = Some(state(key, value)?),
             ["tls"] => self.tls = Some(tls(key, value)?),
+            ["scale_to_zero", "idle_secs"] => self.idle_secs = Some(seconds(key, value)?),
+            ["scale_to_zero", "wake_timeout_secs"] => {
+                self.wake_timeout_secs = Some(seconds(key, value)?);
+            }
             ["router", name, field] => {
                 let name = sub_name(key, name)?;
                 self.router_field(key, name, field, value)?;
@@ -436,6 +448,19 @@ impl Draft {
     }
 
     fn finish(mut self) -> Result<Labels, Rejection> {
+        let scale_to_zero = match (self.idle_secs, self.wake_timeout_secs) {
+            (None, None) => None,
+            (None, Some(_)) => {
+                return Err(Rejection::invalid(
+                    "podgate.scale_to_zero.wake_timeout_secs",
+                    "needs podgate.scale_to_zero.idle_secs",
+                ));
+            }
+            (Some(idle_secs), wake) => Some(ScaleToZero {
+                idle_secs,
+                wake_timeout_secs: wake.unwrap_or(DEFAULT_WAKE_TIMEOUT_SECS),
+            }),
+        };
         if let Some(hosts) = self.hosts.take() {
             let router = RouterDraft {
                 matcher: Some(json!({ "host": hosts })),
@@ -555,6 +580,7 @@ impl Draft {
             state: self.state.unwrap_or(RevisionState::Serving),
             definition: Definition {
                 tls: self.tls.unwrap_or(TlsMode::Acme),
+                scale_to_zero,
                 routers,
                 middlewares,
                 transports,
@@ -726,6 +752,13 @@ fn tls(key: &str, value: &str) -> Result<TlsMode, Rejection> {
     }
 }
 
+fn seconds(key: &str, value: &str) -> Result<u64, Rejection> {
+    value
+        .trim()
+        .parse()
+        .map_err(|_| Rejection::invalid(key, "must be a whole number of seconds"))
+}
+
 /// A JSON object, checked against the address rule, with the names it refers to collected.
 fn object(key: &str, value: &str, refs: &mut Refs) -> Result<Map<String, Value>, Rejection> {
     let parsed: Value = serde_json::from_str(value)
@@ -809,8 +842,9 @@ pub struct Member<'a> {
     pub name: &'a str,
     /// Its labels.
     pub labels: &'a Labels,
-    /// Its server: the address the runtime assigned plus the port label.
-    pub server: SocketAddr,
+    /// Its server: the address the runtime assigned plus the port label. `None` for a stopped
+    /// container that keeps a sleeping app in the snapshot.
+    pub server: Option<SocketAddr>,
     /// Who it says it belongs to.
     pub claim: &'a TenantClaim,
     /// When it was created, a number that orders the members of an app; `0` if unknown.
@@ -863,7 +897,7 @@ pub fn assemble(id: &str, members: &[Member<'_>]) -> Result<Assembled, Rejection
             let differs = if member.labels.state != first.labels.state {
                 Some("revision.state")
             } else if member.labels.definition != first.labels.definition {
-                Some("routers, middlewares, transports or tls")
+                Some("routers, middlewares, transports, tls or scale_to_zero")
             } else if member.labels.services != first.labels.services
                 || member.labels.schemes != first.labels.schemes
             {
@@ -952,7 +986,7 @@ pub fn assemble(id: &str, members: &[Member<'_>]) -> Result<Assembled, Rejection
         if kept.is_empty() {
             continue;
         }
-        let mut servers: Vec<SocketAddr> = kept.iter().map(|&i| members[i].server).collect();
+        let mut servers: Vec<SocketAddr> = kept.iter().filter_map(|&i| members[i].server).collect();
         servers.sort();
         servers.dedup();
         let services: Vec<Value> = first
@@ -992,6 +1026,7 @@ pub fn assemble(id: &str, members: &[Member<'_>]) -> Result<Assembled, Rejection
         "tenant": tenant,
         "declared_by": "docker",
         "tls": { "mode": definition.tls },
+        "scale_to_zero": definition.scale_to_zero,
         "routers": to_value("routers", &definition.routers)?,
         "middlewares": to_value("middlewares", &definition.middlewares)?,
         "transports": to_value("transports", &definition.transports)?,
@@ -1085,6 +1120,56 @@ mod test {
         for key in ["hostname", "server_name", "path", "port", "algorithm"] {
             assert!(!names_a_destination(key), "{key}");
         }
+    }
+
+    #[test]
+    fn scale_to_zero_is_read() {
+        let labels = parsed(&[
+            ("podgate.host", "a.test"),
+            ("podgate.scale_to_zero.idle_secs", "300"),
+        ])
+        .expect("labels");
+        assert_eq!(
+            labels.definition.scale_to_zero,
+            Some(ScaleToZero {
+                idle_secs: 300,
+                wake_timeout_secs: 30,
+            }),
+            "the wake timeout defaults to 30 seconds"
+        );
+
+        let labels = parsed(&[
+            ("podgate.host", "a.test"),
+            ("podgate.scale_to_zero.idle_secs", "60"),
+            ("podgate.scale_to_zero.wake_timeout_secs", "12"),
+        ])
+        .expect("labels");
+        assert_eq!(
+            labels.definition.scale_to_zero,
+            Some(ScaleToZero {
+                idle_secs: 60,
+                wake_timeout_secs: 12,
+            })
+        );
+
+        assert_eq!(
+            parsed(&[
+                ("podgate.host", "a.test"),
+                ("podgate.scale_to_zero.wake_timeout_secs", "5"),
+            ])
+            .expect_err("idle_secs is required")
+            .code(),
+            "invalid_label"
+        );
+        assert_eq!(
+            parsed(&[
+                ("podgate.host", "a.test"),
+                ("podgate.scale_to_zero.idle_secs", "soon"),
+            ])
+            .expect_err("not a number")
+            .code(),
+            "invalid_label"
+        );
     }
 
     #[test]

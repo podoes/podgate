@@ -407,10 +407,16 @@ async fn serve(
         inner.requests.push((method.clone(), path.clone()));
         let flavor = inner.flavor;
         let route = strip_version(path.split('?').next().unwrap_or(&path)).to_owned();
+        // The source asks for the running containers, then for the stopped ones that declare
+        // scale_to_zero (`all=true` plus a label filter, both in the query string).
+        let query = path.split_once('?').map_or("", |(_, query)| query);
+        let all = query.contains("all=true") || query.contains("all=1");
+        let sleeping = query.contains("scale_to_zero.idle_secs");
         let listed: Vec<Value> = inner
             .containers
             .iter()
-            .filter(|c| !matches!(c.status, "exited" | "created"))
+            .filter(|c| all || !matches!(c.status, "exited" | "created"))
+            .filter(|c| !sleeping || c.labels.contains_key("podgate.scale_to_zero.idle_secs"))
             .map(|c| c.listed(flavor))
             .collect();
         let inspected = route

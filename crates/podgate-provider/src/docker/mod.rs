@@ -15,7 +15,9 @@
 //!
 //! The server of an app is the container's own address on `network` plus the port label, never
 //! an address a label spells out ([`labels`]). Only running containers, and when the image has a
-//! health check only healthy ones, are servers. The source lists the containers, then follows
+//! health check only healthy ones, are servers. A stopped container that carries the
+//! `podgate.scale_to_zero.idle_secs` label keeps its app in the snapshot with no server, so the
+//! daemon can hold a request and ask the control plane to wake it. The source lists the containers, then follows
 //! the daemon's `/events` stream and lists again on every container event, on every reconnect
 //! and every `resync_secs`. It only ever sends `GET` requests (see `client`), so a socket proxy
 //! that allows nothing else is enough.
@@ -378,8 +380,12 @@ impl DockerSource {
         client: &Client,
         first_seen: &mut BTreeMap<Box<str>, u64>,
     ) -> Result<(State, Option<Box<str>>), ClientError> {
+        // Running containers, plus the stopped ones of apps that ask to sleep: a stopped
+        // container keeps its labels, and keeps its app in the snapshot with no server.
+        let mut ids: BTreeSet<Box<str>> = client.list().await?.into_iter().collect();
+        ids.extend(client.list_sleeping().await?);
         let mut containers = Vec::new();
-        for id in client.list().await? {
+        for id in ids {
             if let Some(container) = client.inspect(&id).await? {
                 containers.push(container);
             }

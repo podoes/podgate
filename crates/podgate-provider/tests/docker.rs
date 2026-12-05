@@ -381,6 +381,67 @@ async fn docker_labels_to_app() {
 }
 
 #[tokio::test]
+async fn a_stopped_labelled_container_keeps_a_sleeping_app() {
+    let docker = FakeDocker::start();
+    let sleepy = [
+        ("podgate.enable", "true"),
+        ("podgate.app", "sleepy"),
+        ("podgate.host", "sleepy.acme.test"),
+        ("podgate.port", "8080"),
+        ("podgate.scale_to_zero.idle_secs", "60"),
+        ("podgate.scale_to_zero.wake_timeout_secs", "5"),
+    ];
+    docker.add(
+        Ctr::new("sleepy-1")
+            .status("exited")
+            .network("podgate", "")
+            .labels(&sleepy)
+            .created_at(1),
+    );
+    // A stopped container that does not ask to sleep is not an app: a crashed container
+    // disappears, as before.
+    docker.add(
+        Ctr::new("crashed")
+            .status("exited")
+            .network("podgate", "")
+            .labels(&[
+                ("podgate.enable", "true"),
+                ("podgate.app", "crashed"),
+                ("podgate.host", "crashed.acme.test"),
+                ("podgate.port", "8080"),
+            ])
+            .created_at(2),
+    );
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    let state = watcher.wait_ids(&["sleepy"]).await;
+    let app = app_json(&state, "sleepy");
+    assert_eq!(
+        app["scale_to_zero"],
+        json!({ "idle_secs": 60, "wake_timeout_secs": 5 })
+    );
+    assert_eq!(
+        servers_of(&state, "sleepy", "default"),
+        Vec::<String>::new(),
+        "a sleeping app has no server, so the daemon holds its requests"
+    );
+
+    // The control plane starts the container on `wake_requested`; the app comes back awake.
+    wait_for_event_stream(&docker).await;
+    docker.update("sleepy-1", |container| {
+        container.status = "running";
+        container.networks = vec![("podgate".to_owned(), "10.4.0.5".to_owned())];
+    });
+    docker.emit(&docker.container_event("start", "sleepy-1"));
+    watcher
+        .until("awake", |state, _, _| {
+            state.is_some_and(|state| {
+                servers_of(state, "sleepy", "default") == ["http://10.4.0.5:8080"]
+            })
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn docker_full_labels_to_app() {
     let docker = FakeDocker::start();
     let labels = [
