@@ -16,7 +16,8 @@ use common::dns_server::{
     claims, config, file, refusal, rfc2136_zone, scratch, timing, tsig_server, webhook_zone,
     within,
 };
-use common::{AppExt, app, daemon, free_ports, pebble};
+use common::docker::{Ctr, FakeDocker};
+use common::{daemon, free_ports, pebble};
 use hickory_proto::rr::rdata::tsig::TsigAlgorithm;
 use podgate_provider::acme::dns::{Backend, DnsError, DnsSolver, Timing, solver};
 use podgate_provider::acme::events::Solver;
@@ -605,15 +606,34 @@ async fn wildcard_issued_through_provider_rfc2136() {
         .await;
         let (backend, _backend_task) = daemon::backend("from-the-backend").await;
         let secret = file(&dir, "tsig.key", &b64(SECRET), 0o600);
+        // The app is declared the way podkit declares it: a labelled container, not a hand-written
+        // app. Its address is the backend's loopback address, which the upstream policy allows.
+        let docker = FakeDocker::start();
+        let port = backend.port().to_string();
+        docker.add(
+            Ctr::new("shop")
+                .network("podgate", "127.0.0.1")
+                .labels(&[
+                    ("podgate.enable", "true"),
+                    ("podgate.app", "shop"),
+                    ("podgate.host", "a.test, *.a.test"),
+                    ("podgate.port", port.as_str()),
+                    ("podgate.tls.challenge", "dns-01"),
+                ])
+                .created_at(0),
+        );
 
         let extra = format!(
-            "debounce_ms = 20\nmax_delay_ms = 200\nresync_secs = 2\nupstream_policy_file = {:?}\n[[tenant]]\nid = \"acme\"\nhosts = [\"a.test\", \"*.a.test\"]\n[acme]\nenabled = true\nstate_dir = {:?}\ndirectory_url = {:?}\nissuer_node = \"n1\"\ncontact = [\"mailto:ops@example.test\"]\n{}[[source]]\nkind = \"fake\"\nname = \"local\"\n",
+            "debounce_ms = 20\nmax_delay_ms = 200\nresync_secs = 2\nupstream_policy_file = {:?}\n[[tenant]]\nid = \"acme\"\nhosts = [\"a.test\", \"*.a.test\"]\n[acme]\nenabled = true\nstate_dir = {:?}\ndirectory_url = {:?}\nissuer_node = \"n1\"\ncontact = [\"mailto:ops@example.test\"]\n{}[[source]]\nkind = \"docker\"\nname = \"local\"\nsocket = {:?}\nnetwork = \"podgate\"\ntenant_from = \"fixed\"\ntenant = \"acme\"\nresync_secs = 3600\n",
             policy.display().to_string(),
             dir.join("state").display().to_string(),
             pebble.directory,
             rfc2136_zone("a.test", &dns, &secret, &[&dns]),
+            docker.path().display().to_string(),
         );
         let config = common::config(&daemon.admin, &extra);
+        let source = podgate_provider::docker::DockerSource::from_config(&config.sources[0])
+            .expect("docker source");
         let dns_solver = DnsSolver::with_timing(
             &config,
             Timing {
@@ -626,17 +646,7 @@ async fn wildcard_issued_through_provider_rfc2136() {
             podgate_provider::Engine::new(config, UpstreamPolicy::load(&policy).expect("policy"))
                 .with_tuning(common::fast_tuning())
                 .with_dns_solver(Arc::new(dns_solver));
-        let (source, handle) = common::scripted("local");
         engine.add_source(source).expect("source");
-        let mut shop = app(
-            "local",
-            "shop",
-            &["a.test", "*.a.test"],
-            &format!("http://{backend}"),
-        )
-        .mapped("acme");
-        shop.app.tls.challenge = podgate_model::ChallengeKind::Dns01;
-        handle.apps(vec![shop]);
         let status = engine.status();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let run = tokio::spawn(async move {

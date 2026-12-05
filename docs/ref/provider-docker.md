@@ -41,6 +41,7 @@ Unknown keys are errors, so a misspelt `tenant` cannot move the source's apps to
 |`podgate.port`|The port the container listens on. Required: the source does not guess one from the image.|
 |`podgate.revision`, `podgate.revision.state`|The revision id (default `default`) and its state: `serving` (default), `retiring` or `draining`.|
 |`podgate.tls`|`acme` (default), `on_demand` or `internal` (a certificate from the internal CA, `docs/ref/internal-ca.md`).|
+|`podgate.tls.challenge`|`http-01` (default), `dns-01` or `tls-alpn-01`: how the issuer proves the app's hosts. `dns-01` is what a wildcard host needs, and the control plane publishes the TXT records (`docs/ref/acme-dns01.md`). Only meaningful with `podgate.tls=acme`.|
 |`podgate.router.<name>.match`|A matcher as JSON, as in `docs/architecture.md` (`### Routers and matchers`). Required for a router.|
 |`podgate.router.<name>.priority`, `.entry_points`, `.chain`, `.service`|Priority (a number), comma separated entry points, comma separated middleware names, and the service name (default `web`).|
 |`podgate.middleware.<name>.type`, `.config`|A middleware of the app: its type, and its fields as a JSON object (default `{}`).|
@@ -48,6 +49,8 @@ Unknown keys are errors, so a misspelt `tenant` cannot move the source's apps to
 |`podgate.transport.<name>.config`|A `servers_transport` of the app as a JSON object, which a service names in `transport`. Labels are the only place a container can declare one, so the reference has something to point at.|
 
 A router needs a matcher: `podgate.host` or `podgate.router.<name>.match`. A router whose matcher has no literal host (a `host_regexp` alone, or a matcher with no host) is a catch-all, and the provider's merge applies the catch-all preflight to it like to any other source's router (`docs/ref/provider.md`).
+
+`podgate.tls.challenge` reaches `App.tls.challenge` unchanged. The daemon still applies its own guard rails: `dns-01` needs `ACME_DNS_ZONES`, the app's hosts must lie inside one of those zones (`dns01_zone_not_allowed`), and the tenant trust rule decides whether the control plane publishes a record for the name; a label widens neither. A Traefik `tls.certresolver` label means `acme` and never sets the challenge, even when the resolver name looks DNS-based: declare `podgate.tls.challenge` next to it.
 
 Any other `podgate.*` key, a value that does not parse, a router without `match`, a middleware without `type`, a `chain` entry that no label defines: the container is rejected and reported. The daemon behaves the same on unknown fields, so a misspelt key cannot silently turn a rule off. Labels that do not start with `podgate.` are not read.
 

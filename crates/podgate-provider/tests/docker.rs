@@ -381,6 +381,22 @@ async fn docker_labels_to_app() {
 }
 
 #[tokio::test]
+async fn tls_challenge_label_reaches_the_app() {
+    let docker = FakeDocker::start();
+    docker.add(
+        web("preview", "10.4.0.9", "*.preview.acme.test").label("podgate.tls.challenge", "dns-01"),
+    );
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    let state = watcher.wait_ids(&["preview"]).await;
+    let app = app_json(&state, "preview");
+    assert_eq!(
+        app["tls"],
+        json!({ "mode": "acme", "challenge": "dns-01", "client_ca_pem": null }),
+        "the label asks for dns-01, so a wildcard host can be proved"
+    );
+}
+
+#[tokio::test]
 async fn docker_full_labels_to_app() {
     let docker = FakeDocker::start();
     let labels = [
