@@ -822,11 +822,14 @@ fn canary(key: &str, value: &str) -> Result<Canary, Rejection> {
     Ok(canary)
 }
 
+/// A whole number of seconds, at least `1`: `0` would put the app to sleep on every sweep, or
+/// answer a held request with `503` at once.
 fn seconds(key: &str, value: &str) -> Result<u64, Rejection> {
-    value
-        .trim()
-        .parse()
-        .map_err(|_| Rejection::invalid(key, "must be a whole number of seconds"))
+    match value.trim().parse::<u64>() {
+        Ok(0) => Err(Rejection::invalid(key, "must be at least 1 second")),
+        Ok(seconds) => Ok(seconds),
+        Err(_) => Err(Rejection::invalid(key, "must be a whole number of seconds")),
+    }
 }
 
 /// A JSON object, checked against the address rule, with the names it refers to collected.
@@ -1265,6 +1268,24 @@ mod test {
             .code(),
             "invalid_label"
         );
+        for (key, value, why) in [
+            ("podgate.scale_to_zero.idle_secs", "0", "at least 1"),
+            ("podgate.scale_to_zero.idle_secs", "-5", "whole number"),
+            ("podgate.scale_to_zero.wake_timeout_secs", "0", "at least 1"),
+        ] {
+            let mut labels = vec![
+                ("podgate.host", "a.test"),
+                ("podgate.scale_to_zero.idle_secs", "60"),
+            ];
+            labels.retain(|(label, _)| *label != key);
+            labels.push((key, value));
+            let rejection = parsed(&labels).expect_err("an invalid duration");
+            assert_eq!(rejection.code(), "invalid_label", "{key}={value}");
+            assert!(
+                rejection.to_string().contains(why),
+                "{key}={value}: {rejection}"
+            );
+        }
     }
 
     #[test]

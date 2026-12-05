@@ -202,17 +202,18 @@ fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candid
         .port
         .ok_or("podgate.port: is required, the port the container listens on")?;
 
-    // The networks of the source the container is attached to, in preference order, and the
-    // addresses it has on them. A stopped container keeps its attachments but has no server.
-    let mut attached: Vec<&str> = Vec::new();
-    let mut reachable: Vec<(&str, std::net::IpAddr)> = Vec::new();
+    // The networks of the source the container is attached to, in preference order, with its
+    // address on each. A stopped container keeps its attachments but has no address, so it keeps
+    // all of them; a running one only counts the networks it has an address on.
+    let serving = container.readiness == Readiness::Serving;
+    let mut networks: Vec<(&str, Option<std::net::IpAddr>)> = Vec::new();
     for entry in &settings.networks {
         for (network, address) in &container.networks {
-            if super::network_matches(entry, network) && !attached.contains(&network.as_str()) {
-                attached.push(network.as_str());
-                if let Some(address) = address {
-                    reachable.push((network.as_str(), *address));
-                }
+            if super::network_matches(entry, network)
+                && (!serving || address.is_some())
+                && !networks.iter().any(|(seen, _)| seen == network)
+            {
+                networks.push((network.as_str(), *address));
             }
         }
     }
@@ -223,27 +224,17 @@ fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candid
         .find(|(key, _)| key.eq_ignore_ascii_case(super::NETWORK_LABEL))
         .map(|(_, value)| value.trim());
     if let Some(chosen) = chosen {
-        let Some(at) = attached.iter().position(|network| *network == chosen) else {
+        let Some(at) = networks.iter().position(|(network, _)| *network == chosen) else {
             return Err(format!(
                 "{}: {chosen:?} is not a network of the source that the container has an address on",
                 super::NETWORK_LABEL
             ));
         };
-        let picked = attached.remove(at);
-        attached.insert(0, picked);
-        if container.readiness == Readiness::Serving {
-            let Some(at) = reachable.iter().position(|(network, _)| *network == chosen) else {
-                return Err(format!(
-                    "{}: {chosen:?} is not a network of the source that the container has an address on",
-                    super::NETWORK_LABEL
-                ));
-            };
-            let picked = reachable.remove(at);
-            reachable.insert(0, picked);
-        }
+        let picked = networks.remove(at);
+        networks.insert(0, picked);
     }
-    let server = if container.readiness == Readiness::Serving {
-        let Some(&(_, address)) = reachable.first() else {
+    let server = if serving {
+        let Some(&(_, Some(address))) = networks.first() else {
             let attached: Vec<&str> = container.networks.keys().map(String::as_str).collect();
             return Err(format!(
                 "skipped: no address on {} (attached to {attached:?}); a server is only ever the container's address on a configured network",
@@ -255,11 +246,7 @@ fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candid
         None
     };
 
-    let names: Vec<&str> = if container.readiness == Readiness::Serving {
-        reachable.iter().map(|(network, _)| *network).collect()
-    } else {
-        attached
-    };
+    let names: Vec<&str> = networks.iter().map(|(network, _)| *network).collect();
     let claim = settings.tenants.claim(&names, labels.tenant.as_deref())?;
     Ok(Candidate {
         container,

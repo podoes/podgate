@@ -458,6 +458,75 @@ async fn a_stopped_labelled_container_keeps_a_sleeping_app() {
 }
 
 #[tokio::test]
+async fn a_running_container_wins_over_the_stopped_ones_of_its_app() {
+    let docker = FakeDocker::start();
+    // The stopped container is the oldest and names another host. Were it counted, it would be
+    // the reference of the app and the running container would be rejected as a conflict.
+    docker.add(
+        Ctr::new("sleepy-old")
+            .status("exited")
+            .network("podgate", "")
+            .labels(&[
+                ("podgate.enable", "true"),
+                ("podgate.app", "sleepy"),
+                ("podgate.host", "old.acme.test"),
+                ("podgate.port", "8080"),
+                ("podgate.scale_to_zero.idle_secs", "60"),
+            ])
+            .created_at(1),
+    );
+    docker.add(
+        Ctr::new("sleepy-new")
+            .network("podgate", "10.4.0.5")
+            .labels(&[
+                ("podgate.enable", "true"),
+                ("podgate.app", "sleepy"),
+                ("podgate.host", "new.acme.test"),
+                ("podgate.port", "8080"),
+                ("podgate.scale_to_zero.idle_secs", "120"),
+            ])
+            .created_at(2),
+    );
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    let state = watcher.wait_ids(&["sleepy"]).await;
+    assert_eq!(
+        servers_of(&state, "sleepy", "default"),
+        ["http://10.4.0.5:8080"]
+    );
+    assert_eq!(
+        app_json(&state, "sleepy")["scale_to_zero"],
+        json!({ "idle_secs": 120, "wake_timeout_secs": 30 }),
+        "an awake app keeps its policy, with the default wake timeout"
+    );
+    assert_eq!(
+        watcher.report(),
+        "",
+        "a stopped container is not a conflict"
+    );
+}
+
+#[tokio::test]
+async fn invalid_scale_to_zero_labels_are_reported() {
+    for (key, value, why) in [
+        ("podgate.scale_to_zero.wake_timeout_secs", "5", "idle_secs"),
+        ("podgate.scale_to_zero.idle_secs", "0", "at least 1"),
+        ("podgate.scale_to_zero.idle_secs", "soon", "whole number"),
+    ] {
+        let docker = FakeDocker::start();
+        docker.add(web("fine", "10.4.0.1", "fine.acme.test"));
+        docker.add(web("bad", "10.4.0.2", "bad.acme.test").label(key, value));
+        let mut watcher =
+            Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+        watcher.wait_ids_and_report(&["fine"], why).await;
+        assert!(
+            watcher.report().contains("container bad"),
+            "{key}={value}: {}",
+            watcher.report()
+        );
+    }
+}
+
+#[tokio::test]
 async fn docker_full_labels_to_app() {
     let docker = FakeDocker::start();
     let labels = [
