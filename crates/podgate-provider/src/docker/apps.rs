@@ -26,7 +26,8 @@ struct Candidate<'a> {
     container: &'a Container,
     labels: Labels,
     app: Box<str>,
-    server: SocketAddr,
+    /// `None` for a stopped container that keeps a sleeping app in the snapshot.
+    server: Option<SocketAddr>,
     claim: TenantClaim,
 }
 
@@ -41,14 +42,15 @@ pub(super) fn build(
     first_seen: &mut BTreeMap<Box<str>, u64>,
 ) -> Built {
     let mut built = Built::default();
-    let mut serving: Vec<&Container> = containers
+    let mut containers: Vec<&Container> = containers
         .iter()
-        .filter(|container| container.readiness == Readiness::Serving)
+        .filter(|container| matches!(container.readiness, Readiness::Serving | Readiness::Stopped))
         .collect();
-    serving.sort_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
+    containers.sort_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
 
     let mut groups: BTreeMap<Box<str>, Vec<Candidate<'_>>> = BTreeMap::new();
-    for container in serving {
+    let mut sleeping: BTreeMap<Box<str>, Vec<Candidate<'_>>> = BTreeMap::new();
+    for container in containers {
         let enable = container
             .labels
             .get("podgate.enable")
@@ -62,24 +64,44 @@ pub(super) fn build(
         if !exposed {
             continue;
         }
+        let stopped = container.readiness == Readiness::Stopped;
         match candidate(settings, container) {
             Ok(candidate) => {
-                // The source reads this label itself (`candidate`), so it is not a problem.
-                for problem in candidate
-                    .labels
-                    .problems
-                    .iter()
-                    .filter(|problem| !problem.key.eq_ignore_ascii_case(super::NETWORK_LABEL))
-                {
-                    built.reports.push(report(container, &problem.to_string()));
+                if stopped {
+                    // A stopped container keeps its app in the snapshot only when the app asks
+                    // to sleep. A running container of the same app wins over every stopped one.
+                    if candidate.labels.definition.scale_to_zero.is_some() {
+                        sleeping
+                            .entry(candidate.app.clone())
+                            .or_default()
+                            .push(candidate);
+                    }
+                } else {
+                    // The source reads this label itself (`candidate`), so it is not a problem.
+                    for problem in
+                        candidate.labels.problems.iter().filter(|problem| {
+                            !problem.key.eq_ignore_ascii_case(super::NETWORK_LABEL)
+                        })
+                    {
+                        built.reports.push(report(container, &problem.to_string()));
+                    }
+                    groups
+                        .entry(candidate.app.clone())
+                        .or_default()
+                        .push(candidate);
                 }
-                groups
-                    .entry(candidate.app.clone())
-                    .or_default()
-                    .push(candidate);
             }
-            Err(why) => built.reports.push(report(container, &why)),
+            Err(why) => {
+                // A stopped container that cannot be read is not reported: it may belong to an
+                // app that is not ours, or to a deploy that never ran.
+                if !stopped {
+                    built.reports.push(report(container, &why));
+                }
+            }
         }
+    }
+    for (app, candidates) in sleeping {
+        groups.entry(app).or_insert(candidates);
     }
 
     let mut seen = BTreeMap::new();
@@ -180,14 +202,17 @@ fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candid
         .port
         .ok_or("podgate.port: is required, the port the container listens on")?;
 
+    // The networks of the source the container is attached to, in preference order, and the
+    // addresses it has on them. A stopped container keeps its attachments but has no server.
+    let mut attached: Vec<&str> = Vec::new();
     let mut reachable: Vec<(&str, std::net::IpAddr)> = Vec::new();
     for entry in &settings.networks {
         for (network, address) in &container.networks {
-            if super::network_matches(entry, network)
-                && !reachable.iter().any(|(seen, _)| seen == network)
-                && let Some(address) = address
-            {
-                reachable.push((network.as_str(), *address));
+            if super::network_matches(entry, network) && !attached.contains(&network.as_str()) {
+                attached.push(network.as_str());
+                if let Some(address) = address {
+                    reachable.push((network.as_str(), *address));
+                }
             }
         }
     }
@@ -198,30 +223,49 @@ fn candidate<'a>(settings: &Settings, container: &'a Container) -> Result<Candid
         .find(|(key, _)| key.eq_ignore_ascii_case(super::NETWORK_LABEL))
         .map(|(_, value)| value.trim());
     if let Some(chosen) = chosen {
-        let Some(at) = reachable.iter().position(|(network, _)| *network == chosen) else {
+        let Some(at) = attached.iter().position(|network| *network == chosen) else {
             return Err(format!(
                 "{}: {chosen:?} is not a network of the source that the container has an address on",
                 super::NETWORK_LABEL
             ));
         };
-        let picked = reachable.remove(at);
-        reachable.insert(0, picked);
+        let picked = attached.remove(at);
+        attached.insert(0, picked);
+        if container.readiness == Readiness::Serving {
+            let Some(at) = reachable.iter().position(|(network, _)| *network == chosen) else {
+                return Err(format!(
+                    "{}: {chosen:?} is not a network of the source that the container has an address on",
+                    super::NETWORK_LABEL
+                ));
+            };
+            let picked = reachable.remove(at);
+            reachable.insert(0, picked);
+        }
     }
-    let Some(&(_, address)) = reachable.first() else {
-        let attached: Vec<&str> = container.networks.keys().map(String::as_str).collect();
-        return Err(format!(
-            "skipped: no address on {} (attached to {attached:?}); a server is only ever the container's address on a configured network",
-            settings.networks.join(" or ")
-        ));
+    let server = if container.readiness == Readiness::Serving {
+        let Some(&(_, address)) = reachable.first() else {
+            let attached: Vec<&str> = container.networks.keys().map(String::as_str).collect();
+            return Err(format!(
+                "skipped: no address on {} (attached to {attached:?}); a server is only ever the container's address on a configured network",
+                settings.networks.join(" or ")
+            ));
+        };
+        Some(SocketAddr::new(address, port))
+    } else {
+        None
     };
 
-    let names: Vec<&str> = reachable.iter().map(|(network, _)| *network).collect();
+    let names: Vec<&str> = if container.readiness == Readiness::Serving {
+        reachable.iter().map(|(network, _)| *network).collect()
+    } else {
+        attached
+    };
     let claim = settings.tenants.claim(&names, labels.tenant.as_deref())?;
     Ok(Candidate {
         container,
         labels,
         app,
-        server: SocketAddr::new(address, port),
+        server,
         claim,
     })
 }

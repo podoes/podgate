@@ -91,7 +91,9 @@ struct Endpoint {
 pub(super) enum Readiness {
     /// Running, and healthy when it has a health check.
     Serving,
-    /// Anything else: created, paused, restarting, exited, or not yet healthy.
+    /// Exited and still there: a scale-to-zero app may be asleep in it. It is never a server.
+    Stopped,
+    /// Anything else: created, paused, restarting, or not yet healthy.
     NotServing,
 }
 
@@ -130,6 +132,8 @@ impl Inspect {
         let running = state.status == "running" && !state.restarting;
         let readiness = if running && (!has_check || healthy) {
             Readiness::Serving
+        } else if !running && state.status == "exited" {
+            Readiness::Stopped
         } else {
             Readiness::NotServing
         };

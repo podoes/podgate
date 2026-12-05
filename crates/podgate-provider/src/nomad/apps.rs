@@ -138,7 +138,7 @@ pub(super) fn build(source: &str, settings: &Settings, instances: &[Instance]) -
             .map(|candidate| Member {
                 name: &candidate.name,
                 labels: &candidate.labels,
-                server: candidate.server,
+                server: Some(candidate.server),
                 claim: &candidate.claim,
                 created: candidate.instance.created,
             })

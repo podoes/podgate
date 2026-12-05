@@ -43,6 +43,8 @@ Unknown keys are errors, so a misspelt `tenant` cannot move the source's apps to
 |`podgate.tls`|`acme` (default), `on_demand` or `internal` (a certificate from the internal CA, `docs/ref/internal-ca.md`).|
 |`podgate.tls.challenge`|`http-01` (default), `dns-01` or `tls-alpn-01`: how the issuer proves the app's hosts. `dns-01` is what a wildcard host needs, and the control plane publishes the TXT records (`docs/ref/acme-dns01.md`). Only meaningful with `podgate.tls=acme`.|
 |`podgate.canary`|The app's canary policy as JSON: `revision` (the canary revision, which must be `serving`), `step_percent` (`1..=100`), `interval_secs` (at least `1`) and `max_error_permille` (`1..=1000`). Every field is required and an unknown field rejects the container. See [Canary rollouts](#canary-rollouts).|
+|`podgate.scale_to_zero.idle_secs`|Seconds without a request after which the app sleeps (`App.scale_to_zero`). Required to turn scale-to-zero on; a stopped container with this label keeps the app in the snapshot (see [Scale to zero](#scale-to-zero)).|
+|`podgate.scale_to_zero.wake_timeout_secs`|Seconds a request waits for a sleeping app to wake before `503`. Default `30`. Needs `idle_secs`.|
 |`podgate.router.<name>.match`|A matcher as JSON, as in `docs/architecture.md` (`### Routers and matchers`). Required for a router.|
 |`podgate.router.<name>.priority`, `.entry_points`, `.chain`, `.service`|Priority (a number), comma separated entry points, comma separated middleware names, and the service name (default `web`).|
 |`podgate.middleware.<name>.type`, `.config`|A middleware of the app: its type, and its fields as a JSON object (default `{}`).|
@@ -69,7 +71,7 @@ A server's address still passes the operator's upstream address policy in the me
 
 ## Containers, apps and revisions
 
-- Only `running` containers count, and when the image defines a health check only `healthy` ones. `created`, `paused`, `restarting`, `exited`, and `starting` or `unhealthy` containers are not servers and are not reported.
+- Only `running` containers count, and when the image defines a health check only `healthy` ones. `created`, `paused`, `restarting`, and `starting` or `unhealthy` containers are not servers and are not reported. An `exited` container counts only for a `scale_to_zero` app, as a revision with no server ([Scale to zero](#scale-to-zero)).
 - A container with labels but no address on `network` is skipped with a report. This also covers a container that only sits on another network.
 - All containers of one app and revision are the servers of its services.
 - The containers of one revision must agree on their routing (routers, middlewares, transports, TLS, canary), their services and the revision state. The oldest container (by creation time, then name) is the reference; one that differs is left out and reported.
@@ -94,6 +96,14 @@ Promotion and rollback are state flips, not new labels: Docker cannot relabel a 
 
 On a regression the daemon emits `canary_regressed` with `app`, `revision` and `error_permille`: `app` and `revision` identify the rollout to undo, and `error_permille` is the observed `5xx` rate over the judged window, which is the reason the canary was pulled back. That is enough for a control plane to flip `revision.state` and recreate the containers; it does not need the label, which only describes the policy.
 
+## Scale to zero
+
+`podgate.scale_to_zero.idle_secs` turns the app's sleep on: after that many seconds without a request the daemon reports `app_idle`, holds the next request and emits `wake_requested` instead of answering `503`. `podgate.scale_to_zero.wake_timeout_secs` (default `30`) is how long a held request waits before `503`. The two keys become `App.scale_to_zero`; `idle_secs` is required, and `wake_timeout_secs` without it rejects the container.
+
+A sleeping app has no server, so the source keeps it in the snapshot from a container that is stopped (`exited`) but still labelled with `podgate.scale_to_zero.idle_secs`. That container contributes its labels and no address, and its revision gets an empty `servers` list, which is what makes the daemon hold a request. A stopped container counts only while the app has no running container: as soon as one runs, every stopped container of that app is ignored. A stopped container without the scale-to-zero label is not an app, so a crashed container still disappears as before.
+
+The provider only reads (`## Read only`): the control plane starts the container on `wake_requested` and stops it on `app_idle`. The next list sees the started container and puts its address back in the snapshot, which releases the held requests. Removing a stopped container removes the sleeping app from the snapshot, so keep it while the app should stay declared.
+
 ## Tenants
 
 | `tenant_from` | The tenant is | `podgate.tenant` |
@@ -106,7 +116,7 @@ A container attached to the networks of two tenants is rejected: it must belong 
 
 ## Following the daemon
 
-The source starts an event stream, `GET /events` filtered to container `start`, `stop`, `die`, `health_status` and `destroy`, and network `connect` and `disconnect` (a container that moves between networks changes its address), and lists the containers (`GET /containers/json`, then `GET /containers/<id>/json` for each). It lists again:
+The source starts an event stream, `GET /events` filtered to container `start`, `stop`, `die`, `health_status` and `destroy`, and network `connect` and `disconnect` (a container that moves between networks changes its address), and lists the containers (`GET /containers/json`, then `GET /containers/<id>/json` for each). It also lists the stopped containers that carry `podgate.scale_to_zero.idle_secs` (`GET /containers/json?all=true&filters={"label":[...]}`), so a sleeping app stays declared. It lists again:
 
 - 50 ms after a relevant event (events inside that window share one list);
 - when the stream (re)connects, because a change between the last list and the connect would otherwise wait;

@@ -141,6 +141,19 @@ impl Client {
         Ok(listed.into_iter().map(|entry| entry.id.into()).collect())
     }
 
+    /// The ids of the stopped containers that declare `scale_to_zero`.
+    ///
+    /// Only those: listing every stopped container would inspect the host's whole container
+    /// history on every pass. A stopped container keeps its labels, so the label filter finds a
+    /// sleeping app's container after the control plane stopped it.
+    pub(super) async fn list_sleeping(&self) -> Result<Vec<Box<str>>, ClientError> {
+        const FILTER: &str = "%7B%22label%22%3A%5B%22podgate.scale_to_zero.idle_secs%22%5D%7D";
+        let listed: Vec<Listed> = self
+            .json(&format!("/containers/json?all=true&filters={FILTER}"))
+            .await?;
+        Ok(listed.into_iter().map(|entry| entry.id.into()).collect())
+    }
+
     /// One container, or `None` when it is gone by now: a container that stops between the list
     /// and the inspect is a normal race, not an error.
     pub(super) async fn inspect(&self, id: &str) -> Result<Option<Container>, ClientError> {

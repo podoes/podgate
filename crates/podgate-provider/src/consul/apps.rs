@@ -92,7 +92,7 @@ pub(super) fn build(source: &str, settings: &Settings, services: &[Service<'_>])
             .map(|candidate| Member {
                 name: &candidate.name,
                 labels: &candidate.labels,
-                server: candidate.server,
+                server: Some(candidate.server),
                 claim: &candidate.claim,
                 created: candidate.instance.create_index,
             })
