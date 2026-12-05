@@ -16,6 +16,7 @@
 //! | `podgate.revision`, `podgate.revision.state` | revision id (default `default`) and `serving`, `retiring` or `draining` (default `serving`) |
 //! | `podgate.tls` | `acme` (default) or `on_demand` |
 //! | `podgate.tls.challenge` | `http-01` (default), `dns-01` or `tls-alpn-01` |
+//! | `podgate.canary` | the app's canary policy, JSON: `revision`, `step_percent`, `interval_secs`, `max_error_permille` |
 //! | `podgate.router.<name>.{match,priority,entry_points,chain,service}` | a router; `match` is a matcher as JSON |
 //! | `podgate.middleware.<name>.{type,config}` | a middleware; `config` is JSON |
 //! | `podgate.service.<name>.config` | a service of the revision, JSON; `type` defaults to `loadbalancer` |
@@ -42,7 +43,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, SocketAddr};
 
-use podgate_model::{App, ChallengeKind, Declared, RevisionState, Router, TlsMode};
+use podgate_model::{App, Canary, ChallengeKind, Declared, RevisionState, Router, TlsMode};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
@@ -168,6 +169,8 @@ pub struct Definition {
     pub tls: TlsMode,
     /// How the issuer proves the app's hosts to the CA.
     pub challenge: ChallengeKind,
+    /// The canary policy of the app: which revision ramps, and when it regresses.
+    pub canary: Option<Canary>,
     /// The routers, by name.
     pub routers: Vec<Router>,
     /// The middlewares, by name.
@@ -231,6 +234,7 @@ struct Draft {
     state: Option<RevisionState>,
     tls: Option<TlsMode>,
     challenge: Option<ChallengeKind>,
+    canary: Option<Canary>,
     hosts: Option<Vec<Box<str>>>,
     routers: BTreeMap<String, RouterDraft>,
     middlewares: BTreeMap<String, MiddlewareDraft>,
@@ -284,6 +288,7 @@ impl Draft {
             ["revision", "state"] => self.state = Some(state(key, value)?),
             ["tls"] => self.tls = Some(tls(key, value)?),
             ["tls", "challenge"] => self.challenge = Some(challenge(key, value)?),
+            ["canary"] => self.canary = Some(canary(key, value)?),
             ["router", name, field] => {
                 let name = sub_name(key, name)?;
                 self.router_field(key, name, field, value)?;
@@ -561,6 +566,7 @@ impl Draft {
             definition: Definition {
                 tls: self.tls.unwrap_or(TlsMode::Acme),
                 challenge: self.challenge.unwrap_or_default(),
+                canary: self.canary,
                 routers,
                 middlewares,
                 transports,
@@ -744,6 +750,50 @@ fn challenge(key: &str, value: &str) -> Result<ChallengeKind, Rejection> {
     }
 }
 
+/// The canary policy of the app, from the JSON of `podgate.canary`.
+///
+/// The keys are exactly the fields of [`Canary`], like every other `podgate.*` label: a JSON
+/// field that is not one of them rejects the container. The ranges the daemon's canary check
+/// enforces are enforced here too, so an app that would be refused with a `canary_*` code never
+/// reaches a snapshot.
+fn canary(key: &str, value: &str) -> Result<Canary, Rejection> {
+    let parsed: Value = serde_json::from_str(value)
+        .map_err(|err| Rejection::invalid(key, format!("not JSON: {err}")))?;
+    let Value::Object(map) = parsed else {
+        return Err(Rejection::invalid(key, "must be a JSON object"));
+    };
+    for name in map.keys() {
+        if !matches!(
+            name.as_str(),
+            "revision" | "step_percent" | "interval_secs" | "max_error_permille"
+        ) {
+            return Err(Rejection::invalid(
+                key,
+                format!("{name:?} is not a canary field"),
+            ));
+        }
+    }
+    let canary: Canary = serde_json::from_value(Value::Object(map))
+        .map_err(|err| Rejection::invalid(key, err.to_string()))?;
+    identifier(key, &canary.revision)?;
+    if !(1..=100).contains(&canary.step_percent) {
+        return Err(Rejection::invalid(
+            key,
+            "step_percent must be between 1 and 100",
+        ));
+    }
+    if canary.interval_secs == 0 {
+        return Err(Rejection::invalid(key, "interval_secs must be at least 1"));
+    }
+    if !(1..=1000).contains(&canary.max_error_permille) {
+        return Err(Rejection::invalid(
+            key,
+            "max_error_permille must be between 1 and 1000",
+        ));
+    }
+    Ok(canary)
+}
+
 /// A JSON object, checked against the address rule, with the names it refers to collected.
 fn object(key: &str, value: &str, refs: &mut Refs) -> Result<Map<String, Value>, Rejection> {
     let parsed: Value = serde_json::from_str(value)
@@ -881,7 +931,7 @@ pub fn assemble(id: &str, members: &[Member<'_>]) -> Result<Assembled, Rejection
             let differs = if member.labels.state != first.labels.state {
                 Some("revision.state")
             } else if member.labels.definition != first.labels.definition {
-                Some("routers, middlewares, transports or tls")
+                Some("routers, middlewares, transports, tls, challenge or canary")
             } else if member.labels.services != first.labels.services
                 || member.labels.schemes != first.labels.schemes
             {
@@ -1010,6 +1060,7 @@ pub fn assemble(id: &str, members: &[Member<'_>]) -> Result<Assembled, Rejection
         "tenant": tenant,
         "declared_by": "docker",
         "tls": { "mode": definition.tls, "challenge": definition.challenge },
+        "canary": definition.canary,
         "routers": to_value("routers", &definition.routers)?,
         "middlewares": to_value("middlewares", &definition.middlewares)?,
         "transports": to_value("transports", &definition.transports)?,
@@ -1127,6 +1178,53 @@ mod test {
                 .code(),
             "invalid_label"
         );
+    }
+
+    #[test]
+    fn canary_is_read() {
+        let labels = parsed(&[
+            ("podgate.host", "a.test"),
+            (
+                "podgate.canary",
+                r#"{"revision":"r2","step_percent":10,"interval_secs":30,"max_error_permille":20}"#,
+            ),
+        ])
+        .expect("labels");
+        assert_eq!(
+            labels.definition.canary,
+            Some(Canary {
+                revision: "r2".into(),
+                step_percent: 10,
+                interval_secs: 30,
+                max_error_permille: 20,
+            })
+        );
+
+        for (value, why) in [
+            ("not json", "not JSON"),
+            ("[]", "must be a JSON object"),
+            (
+                r#"{"revision":"r2","step_percent":10,"interval_secs":30,"max_error_permille":20,"reason":"slow"}"#,
+                "not a canary field",
+            ),
+            (
+                r#"{"revision":"r2","step_percent":0,"interval_secs":30,"max_error_permille":20}"#,
+                "step_percent must be between 1 and 100",
+            ),
+            (
+                r#"{"revision":"r2","step_percent":10,"interval_secs":0,"max_error_permille":20}"#,
+                "interval_secs must be at least 1",
+            ),
+            (
+                r#"{"revision":"r2","step_percent":10,"interval_secs":30,"max_error_permille":0}"#,
+                "max_error_permille must be between 1 and 1000",
+            ),
+        ] {
+            let rejection = parsed(&[("podgate.host", "a.test"), ("podgate.canary", value)])
+                .expect_err("an invalid canary");
+            assert_eq!(rejection.code(), "invalid_label", "{value}");
+            assert!(rejection.to_string().contains(why), "{value}: {rejection}");
+        }
     }
 
     #[test]
