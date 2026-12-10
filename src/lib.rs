@@ -66,6 +66,9 @@ pub mod explain;
 pub mod failures;
 pub mod fairq;
 pub mod forwarded;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 pub mod h3;
 pub mod host;
 pub mod inflight;

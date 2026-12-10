@@ -20,7 +20,7 @@
 
 mod cost;
 mod env;
-mod parse;
+pub(crate) mod parse;
 mod value;
 
 use std::collections::BTreeMap;

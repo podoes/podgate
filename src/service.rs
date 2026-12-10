@@ -30,7 +30,7 @@
 //! one arm in each of its `match` statements, and its name removed from `UNBUILT`.
 
 mod failover;
-mod fastcgi;
+pub(crate) mod fastcgi;
 pub mod graph;
 pub mod health;
 pub mod lb;

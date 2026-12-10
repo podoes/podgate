@@ -13,6 +13,7 @@
     pkgs.typos
     pkgs.cargo-deny
     pkgs.cargo-nextest
+    pkgs.cargo-fuzz # scripts/fuzz.sh
     pkgs.bacon
     pkgs.git-cliff # CHANGELOG.md, scripts/release.sh
     pkgs.cargo-edit # cargo set-version, scripts/release.sh

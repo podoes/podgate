@@ -222,6 +222,8 @@ pub fn missing_trailers() -> Bytes {
 mod test {
     use http::HeaderValue;
 
+    use proptest::prelude::*;
+
     use super::*;
 
     fn decode_chunks(chunks: &[&[u8]]) -> Result<Vec<u8>, DecodeError> {
@@ -352,5 +354,58 @@ mod test {
         let frame = super::frame(&fits, |_| false);
         assert_eq!(frame.len(), 5 + MAX_TRAILER_BYTES);
         assert!(frame[5..].starts_with(b"x-fit: yyy"));
+    }
+
+    fn split<'a>(bytes: &'a [u8], cuts: &[usize]) -> Vec<&'a [u8]> {
+        let mut points: Vec<usize> = cuts.iter().map(|cut| cut % (bytes.len() + 1)).collect();
+        points.sort_unstable();
+        let mut parts = Vec::new();
+        let mut from = 0;
+        for point in points {
+            parts.push(&bytes[from..point]);
+            from = point;
+        }
+        parts.push(&bytes[from..]);
+        parts
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn encoding_then_decoding_returns_the_payload_at_any_chunk_boundaries(
+            payload in proptest::collection::vec(any::<u8>(), 0..1024),
+            encode_cuts in proptest::collection::vec(any::<usize>(), 0..8),
+            decode_cuts in proptest::collection::vec(any::<usize>(), 0..8),
+        ) {
+            let mut encoder = Encoder::default();
+            let parts = split(&payload, &encode_cuts);
+            let (last, init) = parts.split_last().expect("at least one part");
+            let mut wire = Vec::new();
+            for part in init {
+                wire.extend_from_slice(&encoder.push(part));
+            }
+            wire.extend_from_slice(&encoder.finish(last));
+
+            let mut decoder = Decoder::default();
+            let mut back = Vec::new();
+            for part in split(&wire, &decode_cuts) {
+                back.extend_from_slice(&decoder.push(part).expect("valid base64"));
+            }
+            back.extend_from_slice(&decoder.finish().expect("complete"));
+            prop_assert_eq!(back, payload);
+        }
+
+        #[test]
+        fn arbitrary_bytes_never_panic_the_decoder(
+            bytes in proptest::collection::vec(any::<u8>(), 0..4096),
+            cuts in proptest::collection::vec(any::<usize>(), 0..8),
+        ) {
+            let mut decoder = Decoder::default();
+            for part in split(&bytes, &cuts) {
+                let _ = decoder.push(part);
+            }
+            let _ = decoder.finish();
+        }
     }
 }

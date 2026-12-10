@@ -215,8 +215,18 @@ pub(super) async fn read_record<R: AsyncRead + Unpin>(
     })
 }
 
+/// Entry point of the fuzz target (`fuzz/`); see `crate::fuzzing`.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    let _ = crate::fuzzing::block_on(read_record(&mut &data[..]));
+    let (name, value) = data.split_at(data.len() / 2);
+    encode_pair(&mut Vec::new(), name, value);
+}
+
 #[cfg(test)]
 mod test {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn record(kind: u8, content: &[u8], padding: u8) -> Vec<u8> {
@@ -323,5 +333,48 @@ mod test {
             read_record(&mut &wire[..9]).await,
             Err(ProtocolError::Io(_))
         ));
+    }
+
+    fn block_on<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(future)
+    }
+
+    fn read_length(bytes: &[u8]) -> (usize, &[u8]) {
+        if bytes[0] < 0x80 {
+            (usize::from(bytes[0]), &bytes[1..])
+        } else {
+            let len = u32::from_be_bytes([bytes[0] & 0x7f, bytes[1], bytes[2], bytes[3]]);
+            (usize::try_from(len).expect("fits"), &bytes[4..])
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn arbitrary_bytes_never_panic_the_record_reader(
+            bytes in proptest::collection::vec(any::<u8>(), 0..4096),
+        ) {
+            let _ = block_on(read_record(&mut &bytes[..]));
+        }
+
+        #[test]
+        fn an_encoded_pair_decodes_to_the_same_name_and_value(
+            name in proptest::collection::vec(any::<u8>(), 0..300),
+            value in proptest::collection::vec(any::<u8>(), 0..300),
+        ) {
+            let mut out = Vec::new();
+            encode_pair(&mut out, &name, &value);
+            let (name_len, rest) = read_length(&out);
+            let (value_len, rest) = read_length(rest);
+            prop_assert_eq!(name_len, name.len());
+            prop_assert_eq!(value_len, value.len());
+            prop_assert_eq!(&rest[..name_len], &name[..]);
+            prop_assert_eq!(&rest[name_len..], &value[..]);
+        }
     }
 }

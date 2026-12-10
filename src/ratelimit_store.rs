@@ -30,7 +30,7 @@
 mod circuit;
 mod file;
 pub mod quota;
-mod resp;
+pub(crate) mod resp;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};

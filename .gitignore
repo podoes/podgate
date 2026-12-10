@@ -8,3 +8,6 @@ devenv.local.yaml
 .pre-commit-config.yaml
 .bacon-locations
 bacon-ls.log
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts

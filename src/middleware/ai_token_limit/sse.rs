@@ -220,8 +220,19 @@ impl Sse {
     }
 }
 
+/// Entry point of the fuzz target (`fuzz/`); see `crate::fuzzing`.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    let (first, second) = data.split_at(data.len() / 2);
+    let mut sse = Sse::new(data.first().is_some_and(|byte| byte & 1 == 1));
+    let _ = sse.push(Bytes::copy_from_slice(first), false);
+    let _ = sse.push(Bytes::copy_from_slice(second), true);
+}
+
 #[cfg(test)]
 mod test {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn content(text: &str) -> String {
@@ -364,5 +375,41 @@ mod test {
         let out = run(&mut sse, &[&forged]);
         assert_eq!(out, [forged.as_str()]);
         assert_eq!(sse.best(), None);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn arbitrary_chunks_never_panic(
+            chunks in proptest::collection::vec(proptest::collection::vec(any::<u8>(), 0..512), 1..6),
+            drop_usage in any::<bool>(),
+        ) {
+            let mut sse = Sse::new(drop_usage);
+            let last = chunks.len() - 1;
+            for (at, chunk) in chunks.into_iter().enumerate() {
+                let _ = sse.push(Bytes::from(chunk), at == last);
+            }
+        }
+
+        #[test]
+        fn a_stream_without_a_usage_only_event_comes_out_as_it_went_in(
+            texts in proptest::collection::vec("[a-z ]{0,12}", 1..6),
+            cuts in proptest::collection::vec(any::<usize>(), 0..6),
+            drop_usage in any::<bool>(),
+        ) {
+            let stream: String = texts.iter().map(|text| content(text)).collect();
+            let mut points: Vec<usize> = cuts.iter().map(|cut| cut % (stream.len() + 1)).collect();
+            points.sort_unstable();
+            let mut sse = Sse::new(drop_usage);
+            let mut out = Vec::new();
+            let mut from = 0;
+            for point in points {
+                out.extend_from_slice(&sse.push(Bytes::from(stream[from..point].to_owned()), false));
+                from = point;
+            }
+            out.extend_from_slice(&sse.push(Bytes::from(stream[from..].to_owned()), true));
+            prop_assert_eq!(out, stream.into_bytes());
+        }
     }
 }

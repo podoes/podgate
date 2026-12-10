@@ -28,7 +28,7 @@
 //!   mirror copy, cache entry or explain output: only rule names and categories do.
 
 mod classifier;
-mod json;
+pub(crate) mod json;
 mod rules;
 
 pub use classifier::{Classifiers, LoadError};

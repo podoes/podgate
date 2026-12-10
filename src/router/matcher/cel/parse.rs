@@ -567,8 +567,18 @@ impl Parser<'_> {
     }
 }
 
+/// Entry point of the fuzz target (`fuzz/`); see `crate::fuzzing`.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    if let Ok(text) = std::str::from_utf8(data) {
+        let _ = parse(text);
+    }
+}
+
 #[cfg(test)]
 mod test {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn fails(text: &str) -> Error {
@@ -609,5 +619,25 @@ mod test {
         assert!(fails(&deep).message.contains("nests deeper"));
         let nots = "!".repeat(100) + "true";
         assert!(fails(&nots).message.contains("nests deeper"));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn arbitrary_text_never_panics_and_returns_quickly(text in "\\PC{0,4096}") {
+            let start = std::time::Instant::now();
+            let _ = parse(&text);
+            prop_assert!(start.elapsed() < std::time::Duration::from_millis(10));
+        }
+
+        #[test]
+        fn expression_shaped_text_never_panics_and_returns_quickly(
+            text in "[0-9a-z_.()!&|<>=+*/%\"', \\[\\]-]{0,1024}",
+        ) {
+            let start = std::time::Instant::now();
+            let _ = parse(&text);
+            prop_assert!(start.elapsed() < std::time::Duration::from_millis(10));
+        }
     }
 }

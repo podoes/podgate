@@ -147,8 +147,16 @@ impl Iterator for Tokens<'_> {
     }
 }
 
+/// Entry point of the fuzz target (`fuzz/`); see `crate::fuzzing`.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    Tokens::new(data).for_each(drop);
+}
+
 #[cfg(test)]
 mod test {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn spans(text: &str) -> Vec<(Kind, &str)> {
@@ -211,5 +219,18 @@ mod test {
         let mut tokens = Tokens::new(deep.as_bytes());
         assert_eq!(tokens.by_ref().count(), 0);
         assert!(tokens.too_deep());
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn arbitrary_bytes_never_panic_and_tokens_stay_inside_the_document(
+            bytes in proptest::collection::vec(any::<u8>(), 0..4096),
+        ) {
+            for token in Tokens::new(&bytes) {
+                prop_assert!(token.start <= token.end && token.end <= bytes.len());
+            }
+        }
     }
 }

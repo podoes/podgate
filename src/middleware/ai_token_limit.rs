@@ -28,7 +28,7 @@
 //!   are required.
 
 mod request;
-mod sse;
+pub(crate) mod sse;
 mod usage;
 
 use std::collections::BTreeMap;

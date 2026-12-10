@@ -26,7 +26,7 @@ use serde_json::Value;
 use crate::host::HostPattern;
 
 mod alpn;
-mod cel;
+pub(crate) mod cel;
 mod client_ip;
 mod combinator;
 mod header;

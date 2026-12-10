@@ -26,7 +26,7 @@ mod build;
 mod document;
 mod request;
 mod schema;
-mod strict_json;
+pub(crate) mod strict_json;
 
 use std::sync::Arc;
 

@@ -565,6 +565,8 @@ mod test {
 
     use tokio::io::{AsyncWriteExt, duplex};
 
+    use proptest::prelude::*;
+
     use super::*;
 
     fn addr(text: &str) -> SocketAddr {
@@ -986,5 +988,64 @@ mod test {
             .await
             .expect_err("stalled");
         assert!(matches!(err, ReadError::Deadline), "{err:?}");
+    }
+
+    fn block_on<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(future)
+    }
+
+    fn addresses() -> impl Strategy<Value = (SocketAddr, SocketAddr)> {
+        prop_oneof![
+            (
+                any::<[u8; 4]>(),
+                any::<u16>(),
+                any::<[u8; 4]>(),
+                any::<u16>()
+            )
+                .prop_map(|(a, p, b, q)| (
+                    SocketAddr::new(Ipv4Addr::from(a).into(), p),
+                    SocketAddr::new(Ipv4Addr::from(b).into(), q)
+                )),
+            (
+                any::<[u8; 16]>(),
+                any::<u16>(),
+                any::<[u8; 16]>(),
+                any::<u16>()
+            )
+                .prop_map(|(a, p, b, q)| (
+                    SocketAddr::new(Ipv6Addr::from(a).into(), p),
+                    SocketAddr::new(Ipv6Addr::from(b).into(), q)
+                )),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn pp_parse_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
+            let _ = parse(&bytes);
+            let _ = block_on(read_header(&mut &bytes[..], Duration::from_secs(1)));
+        }
+
+        #[test]
+        fn pp_encode_then_parse_returns_the_same_header(
+            (source, destination) in addresses(),
+            v2 in any::<bool>(),
+            authority in proptest::option::of("[a-z0-9.-]{1,64}"),
+        ) {
+            let header = Header::Proxied {
+                addresses: Addresses::new(source, destination).expect("one family"),
+                authority: authority.filter(|_| v2).map(Box::from),
+            };
+            let version = if v2 { Version::V2 } else { Version::V1 };
+            let mut out = Vec::new();
+            header.encode(version, &mut out).expect("encodes");
+            prop_assert_eq!(parse(&out), Ok(Parse::Header(header, out.len())));
+        }
     }
 }

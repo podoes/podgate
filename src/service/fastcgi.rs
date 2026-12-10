@@ -23,7 +23,7 @@
 
 mod params;
 mod pool;
-mod protocol;
+pub(crate) mod protocol;
 mod response;
 mod roots;
 

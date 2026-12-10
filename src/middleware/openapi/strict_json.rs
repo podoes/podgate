@@ -116,8 +116,16 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value, Refused> {
     Ok(value)
 }
 
+/// Entry point of the fuzz target (`fuzz/`); see `crate::fuzzing`.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    let _ = parse(data);
+}
+
 #[cfg(test)]
 mod test {
+    use proptest::prelude::*;
+
     use super::*;
     use serde_json::json;
 
@@ -137,5 +145,36 @@ mod test {
         assert_eq!(parse(b"1 2"), Err(Refused::NotJson));
         assert_eq!(parse(&[0xff, 0xfe]), Err(Refused::NotJson));
         assert_eq!(parse(&b"[".repeat(300)), Err(Refused::NotJson));
+    }
+
+    fn json() -> impl Strategy<Value = Value> {
+        let leaf = prop_oneof![
+            Just(Value::Null),
+            any::<bool>().prop_map(Value::Bool),
+            any::<i64>().prop_map(Value::from),
+            "\\PC{0,16}".prop_map(Value::String),
+        ];
+        leaf.prop_recursive(4, 64, 6, |inner| {
+            prop_oneof![
+                proptest::collection::vec(inner.clone(), 0..6).prop_map(Value::Array),
+                proptest::collection::hash_map("\\PC{0,8}", inner, 0..6)
+                    .prop_map(|map| Value::Object(map.into_iter().collect())),
+            ]
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn arbitrary_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
+            let _ = parse(&bytes);
+        }
+
+        #[test]
+        fn a_document_without_repeated_keys_parses_to_itself(value in json()) {
+            let bytes = serde_json::to_vec(&value).expect("serializes");
+            prop_assert_eq!(parse(&bytes), Ok(value));
+        }
     }
 }

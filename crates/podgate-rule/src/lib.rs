@@ -29,3 +29,28 @@ mod rule;
 pub use error::{RuleError, RuleErrorKind};
 pub use regexp::check_pattern;
 pub use rule::{Dialect, Rule, parse};
+
+#[cfg(test)]
+mod test {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn arbitrary_text_never_panics_in_either_dialect(rule in "\\PC{0,4096}") {
+            let _ = parse(&rule, Dialect::Http);
+            let _ = parse(&rule, Dialect::Tcp);
+        }
+
+        #[test]
+        fn rule_shaped_text_never_panics_in_either_dialect(
+            rule in "[A-Za-z0-9`'\"(),&|!.*+?\\\\ -]{0,512}",
+        ) {
+            let _ = parse(&rule, Dialect::Http);
+            let _ = parse(&rule, Dialect::Tcp);
+        }
+    }
+}

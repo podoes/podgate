@@ -13,3 +13,6 @@ workspace = true
 [dependencies]
 regex = "1.13.2"
 serde_json = "1.0.157"
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

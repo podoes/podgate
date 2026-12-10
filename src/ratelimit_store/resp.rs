@@ -165,8 +165,16 @@ enum Element {
     Array(usize),
 }
 
+/// Entry point of the fuzz target (`fuzz/`); see `crate::fuzzing`.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    let _ = crate::fuzzing::block_on(Reader::default().reply(&mut &data[..]));
+}
+
 #[cfg(test)]
 mod test {
+    use proptest::prelude::*;
+
     use super::*;
 
     async fn parse(bytes: &[u8]) -> Result<Reply, RespError> {
@@ -221,5 +229,37 @@ mod test {
         let long = vec![b'+'; MAX_LINE + 10];
         assert!(matches!(parse(&long).await, Err(RespError::Protocol(_))));
         assert!(matches!(parse(b"+OK").await, Err(RespError::Io(_))));
+    }
+
+    fn block_on<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(future)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn arbitrary_bytes_never_panic_the_reply_reader(
+            bytes in proptest::collection::vec(any::<u8>(), 0..4096),
+        ) {
+            let _ = block_on(parse(&bytes));
+        }
+
+        #[test]
+        fn an_encoded_command_reads_back_as_the_same_bulks(
+            args in proptest::collection::vec(proptest::collection::vec(any::<u8>(), 0..64), 0..=MAX_ARRAY),
+        ) {
+            let refs: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
+            let mut out = Vec::new();
+            encode(&mut out, &refs);
+            let expected = Reply::Array(
+                args.iter().map(|arg| Reply::Bulk(arg.clone().into_boxed_slice())).collect(),
+            );
+            prop_assert_eq!(block_on(parse(&out)).ok(), Some(expected));
+        }
     }
 }
