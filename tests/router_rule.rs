@@ -2,7 +2,7 @@
 //! the same routing as the equivalent tree, the exclusivity and error codes, the tenant and
 //! catch-all rules, the default priority, TCP routers, explain and the plan diff.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

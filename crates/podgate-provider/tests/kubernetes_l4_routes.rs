@@ -10,7 +10,7 @@
 //! source against the fake API server, and one test runs the source, the engine and the real
 //! daemon with a TCP, a TLS and a UDP entry point.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

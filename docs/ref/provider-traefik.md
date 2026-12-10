@@ -115,4 +115,4 @@ Refused as `unsupported_label`: `forwardauth` (it names an address, which no lab
 
 ## Tests
 
-`cargo nextest run -p podgate-provider --test traefik_rules` (the rule table, nesting, negation, v2 syntax, unknown functions, bad regexps, `HostRegexp`, priorities against the real `traefik`, podkit's labels, every middleware, unsupported labels, address labels, the Docker source, and the translated apps against the real daemon's `POST /v1/snapshot/validate`), and the unit tests of `podgate-rule`.
+`cargo nextest run -p podgate-provider --test integration -E 'test(/^traefik_rules::/)'` (the rule table, nesting, negation, v2 syntax, unknown functions, bad regexps, `HostRegexp`, priorities against the real `traefik`, podkit's labels, every middleware, unsupported labels, address labels, the Docker source, and the translated apps against the real daemon's `POST /v1/snapshot/validate`), and the unit tests of `podgate-rule`.

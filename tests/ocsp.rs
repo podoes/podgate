@@ -3,7 +3,7 @@
 //! test runs. Every certificate and response is generated here: a CA, leaf certificates with and
 //! without must-staple, delegated responders with and without `id-kp-OCSPSigning`.
 
-mod common;
+use crate::common;
 
 use std::io;
 use std::net::SocketAddr;

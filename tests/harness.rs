@@ -5,7 +5,7 @@
 //! port is busy, and a plain connect succeeds against the squatter, which once let an ACME test
 //! read a `503 tenant is over its in-flight limit` from a different test's proxy.
 
-mod common;
+use crate::common;
 
 use std::net::TcpListener;
 

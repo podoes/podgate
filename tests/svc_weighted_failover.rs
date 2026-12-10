@@ -4,7 +4,7 @@
 //! HTTP, failover driven by real health checks, a sleeping app, retries across children, the
 //! sticky cookie of a parent, and explain.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;

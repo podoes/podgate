@@ -1,6 +1,6 @@
 //! End to end: `POST /v1/snapshot/plan` lists what a snapshot would change and applies nothing.
 
-mod common;
+use crate::common;
 
 use common::{Podgate, TestCa, Upstream, app, serving, snapshot};
 use serde_json::{Value, json};

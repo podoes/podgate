@@ -6,7 +6,7 @@
 //! under TLS, and records every header and request it sees. Tunnels run against the WebSocket
 //! echo of `tests/common/ws.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};

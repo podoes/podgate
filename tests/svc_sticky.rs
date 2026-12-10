@@ -2,7 +2,7 @@
 //! server, the cookie reveals no address and cannot be forged, and an unusable pin falls back to
 //! the balancer.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

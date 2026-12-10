@@ -2,7 +2,7 @@
 //! allowlist requirement, the limits, and what the merge makes of the result (hosts, catch-all routers
 //! and server addresses are judged exactly as for every other source).
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

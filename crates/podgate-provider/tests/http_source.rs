@@ -4,7 +4,7 @@
 //! of the key-value layer, header secrets, TLS client certificates and the local-address rule.
 //! Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

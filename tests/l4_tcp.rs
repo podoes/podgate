@@ -1,7 +1,7 @@
 //! TCP routers and services through the real binary: byte flow, half-close, balancing
 //! and failover, the router rules, the tenant charge, the idle timeout and shutdown.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

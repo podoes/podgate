@@ -2,10 +2,9 @@
 //! OTLP/HTTP collector, sampling and its rate cap, and a collector that is down or slow. The
 //! collector here is a local server that decodes what the exporter POSTs.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::signer;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;

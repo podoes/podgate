@@ -1,7 +1,7 @@
 //! The API lifecycle through the real binary: what the routers of a `draft`,
 //! `deprecated` or `retired` API answer, and that a tenant's own middlewares cannot weaken it.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

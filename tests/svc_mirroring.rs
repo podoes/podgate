@@ -3,7 +3,7 @@
 //! rules (names, percent, budget, sampling, the HTTP/1.1 exchange) are unit-tested in
 //! `src/service/mirroring.rs` and its `run.rs` and `send.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

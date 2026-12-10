@@ -3,7 +3,7 @@
 //! line a file sink wrote for the same request; the transport (retries, TLS, headers) is the
 //! shared exporter's and is tested for spans in `tests/tracing*.rs`.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

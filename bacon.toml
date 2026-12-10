@@ -10,7 +10,7 @@ command = ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", 
 need_stdout = false
 
 [jobs.test]
-command = ["cargo", "test", "--workspace", "--all-features", "--locked", "--color", "always"]
+command = ["cargo", "nextest", "run", "--workspace", "--all-features", "--locked", "--color", "always"]
 need_stdout = true
 
 [jobs.doc]

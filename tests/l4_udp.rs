@@ -1,7 +1,7 @@
 //! UDP routers and services through the real binary: sessions, bounds, the
 //! spoofed-source cases and the compile rules.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::Duration;

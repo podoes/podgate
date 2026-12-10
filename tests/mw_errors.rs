@@ -2,7 +2,7 @@
 //! the app, and fixed responses. The pure rules (template, status ranges, the HTTP/1.1 reader of
 //! the page fetch) are unit-tested in `src/middleware/errors.rs` and its `fetch.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

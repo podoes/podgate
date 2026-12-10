@@ -1,7 +1,7 @@
 //! The `buffering` middleware: body size limits, holding a request or response in
 //! memory, and charging every held byte to the tenant.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};

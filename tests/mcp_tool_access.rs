@@ -4,12 +4,10 @@
 //! unit-tested in `src/middleware/mcp/access.rs` and `src/middleware/mcp.rs`; the same test names
 //! appear there.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/mcp/fake.rs"]
-mod fake;
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::fake;
+use crate::signer;
 
 use std::net::SocketAddr;
 

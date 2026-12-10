@@ -3,10 +3,9 @@
 //! plan reports. The pure rules (algorithm and key matrix, claims, the key cache) are
 //! unit-tested in `src/middleware/jwt_auth/`; the same test names appear there.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::signer;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

@@ -9,7 +9,7 @@
 // The builders take the JSON they are given, as the ones in `common` do.
 #![allow(clippy::needless_pass_by_value)]
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::Path;

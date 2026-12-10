@@ -1,7 +1,7 @@
 //! The `compress` middleware, end to end on the real binary: gzip, brotli and zstd
 //! decoded by real decoders, negotiation, the skip rules, and the tenant's buffer budget.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

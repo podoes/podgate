@@ -2,7 +2,7 @@
 //! the operator's `FASTCGI_FILE`; the application is a test FastCGI server (`common::fcgi`) that
 //! records what it receives, except in `fastcgi_real_php_fpm_smoke`, which runs a real `php-fpm`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::os::unix::fs::symlink;

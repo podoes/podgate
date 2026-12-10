@@ -2,7 +2,7 @@
 //! a root with `{"path": ..., "browse": true}` in `STATIC_ROOTS_FILE`; the service opts in with
 //! `"browse": true`. Every test builds its own tree and starts its own `podgate`.
 
-mod common;
+use crate::common;
 
 use std::ffi::OsStr;
 use std::net::SocketAddr;

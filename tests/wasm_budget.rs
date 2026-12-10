@@ -1,7 +1,7 @@
 //! End to end: WASM filter runs are charged to the tenant's buffer budget and run on their own
 //! bounded pool, on the real binary.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};

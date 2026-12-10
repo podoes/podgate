@@ -1,7 +1,7 @@
 //! End to end: per-app TLS options (minimum version, cipher suites, ALPN, client authentication
 //! modes, strict SNI) and the default certificate, through the real binary.
 
-mod common;
+use crate::common;
 
 use std::io;
 use std::sync::Arc;

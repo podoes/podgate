@@ -4,7 +4,7 @@
 //! rules put it. The rule engine, its caps and its linear time are unit-tested in
 //! `src/middleware/content_guard/rules.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

@@ -3,7 +3,7 @@
 //! and one run through the real daemon. Never a real cluster; everything that waits has a
 //! deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

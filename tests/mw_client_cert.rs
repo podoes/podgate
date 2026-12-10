@@ -2,7 +2,7 @@
 //! of it, reach the upstream in Traefik's headers, and nothing a client sends in those headers
 //! ever does.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

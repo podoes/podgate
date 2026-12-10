@@ -1,6 +1,6 @@
 //! End to end: a snapshot that makes the apps it changed fail is reverted, and says so.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

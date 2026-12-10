@@ -91,4 +91,4 @@ Traefik applies `tls.options` per router; the handshake runs before any router i
 
 ## Tests
 
-`cargo nextest run -p podgate-provider --test traefik_file`: the representative file against the expected app, the remaining middleware kinds, TCP and UDP, transports, certificates and TLS options with generated certificates, every refusal with its path, `@provider` references, TOML, the exit codes of `convert-traefik`, the file source reading a Traefik file, and the converted file against the real daemon's `POST /v1/snapshot/validate`.
+`cargo nextest run -p podgate-provider --test integration -E 'test(/^traefik_file::/)'`: the representative file against the expected app, the remaining middleware kinds, TCP and UDP, transports, certificates and TLS options with generated certificates, every refusal with its path, `@provider` references, TOML, the exit codes of `convert-traefik`, the file source reading a Traefik file, and the converted file against the real daemon's `POST /v1/snapshot/validate`.

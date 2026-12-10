@@ -2,7 +2,7 @@
 //! serves, what it refuses, who may reach it, and that its two APIs answer exactly what the
 //! admin endpoints answer.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

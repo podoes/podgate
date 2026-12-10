@@ -2,7 +2,7 @@
 //! way the call can fail closes the door. The pure rules (address, headers, posture, the HTTP/1.1
 //! reader) are unit-tested in `src/middleware/forward_auth.rs` and its `client.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

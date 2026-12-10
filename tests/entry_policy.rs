@@ -1,7 +1,7 @@
 //! Entry point policies through the real binary: redirect, timeouts, HTTP/2 limits,
 //! header rules and the encoded-slash opt-in, and the snapshots that must be refused.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

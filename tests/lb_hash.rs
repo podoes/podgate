@@ -4,7 +4,7 @@
 //! the key still gets a server. Where a key lands when servers come and go is pinned by the unit
 //! tests next to the ring (`src/service/lb/ring.rs`).
 
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 

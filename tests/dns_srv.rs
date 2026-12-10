@@ -4,7 +4,7 @@
 //! what the SRV record says), and a policy file that denies one of them tells an allowed target
 //! from a refused one.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;

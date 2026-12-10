@@ -1,7 +1,7 @@
 //! End to end: the real binary, snapshots pushed over its admin socket, requests through its
 //! proxy listeners.
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::PermissionsExt;
 

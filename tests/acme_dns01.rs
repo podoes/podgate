@@ -7,7 +7,7 @@
 //! the event asked for was the one the CA wanted. A missing `pebble` fails the tests; nothing is
 //! skipped.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};

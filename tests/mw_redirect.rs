@@ -1,6 +1,6 @@
 //! The `redirect_scheme` and `redirect_regex` middlewares.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

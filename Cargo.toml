@@ -18,6 +18,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+# The integration tests are one binary (`tests/integration.rs`) so the daemon links once, not once
+# per file; only the files that need their own `#[global_allocator]` keep a binary.
+autotests = false
 
 [dependencies]
 anyhow = "1.0.104"
@@ -180,3 +183,35 @@ pingora-proxy = { path = "vendor/pingora-proxy" }
 # SAN, which no stock verifier checks), and by `Service::runtime_group`, which lets services share
 # one runtime instead of one pool of workers each. Drop it once Pingora has both.
 pingora-core = { path = "vendor/pingora-core" }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "compress_alloc"
+path = "tests/compress_alloc.rs"
+
+[[test]]
+name = "forwarded_alloc"
+path = "tests/forwarded_alloc.rs"
+
+[[test]]
+name = "inflight_alloc"
+path = "tests/inflight_alloc.rs"
+
+[[test]]
+name = "lb_alloc"
+path = "tests/lb_alloc.rs"
+
+[[test]]
+name = "metrics_alloc"
+path = "tests/metrics_alloc.rs"
+
+[[test]]
+name = "mw_circuit_breaker_alloc"
+path = "tests/mw_circuit_breaker_alloc.rs"
+
+[[test]]
+name = "mw_grpc_web"
+path = "tests/mw_grpc_web.rs"

@@ -5,7 +5,7 @@
 //! The chain tests need `openssl` on `PATH` (`devenv shell`), or `OPENSSL_BIN`; a missing one
 //! fails them. The daemon test needs the daemon binary (`target/debug/podgate` or `PODGATE_BIN`).
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;

@@ -6,7 +6,7 @@
 //! trusted proxy and the default (no policy) makes it an ordinary client. The upstreams here
 //! echo the request headers they receive, which is how a test sees what survived.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 

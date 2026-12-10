@@ -1,6 +1,6 @@
 //! End to end: the event feed and the drain handshake through the real binary.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

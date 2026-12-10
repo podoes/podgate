@@ -2,7 +2,7 @@
 //! The weighted order and the limit's behaviour are unit tests in `src/fairq.rs`; the load test is
 //! `scripts/load-fairness.sh`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

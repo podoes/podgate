@@ -3,7 +3,7 @@
 //! it. The pure rules (CIDR matching, normalization, the file format) are unit-tested in
 //! `src/service/upstream_policy.rs`.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

@@ -3,7 +3,7 @@
 //! reconnects, tenants and trust, the upstream policy and the program that runs it. Everything
 //! that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

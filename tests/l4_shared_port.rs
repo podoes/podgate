@@ -2,7 +2,7 @@
 //! `unsupported_setting`, because the front it would need costs 40 to 46 percent more CPU per
 //! request. TLS routers live on `tcp` entry points.
 
-mod common;
+use crate::common;
 
 use common::{Podgate, snapshot};
 use serde_json::{Value, json};

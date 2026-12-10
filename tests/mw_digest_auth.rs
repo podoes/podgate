@@ -2,7 +2,7 @@
 //! with an independent implementation of RFC 7616, so a mistake in the middleware's own formula
 //! cannot hide.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

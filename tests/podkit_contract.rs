@@ -15,7 +15,7 @@
 //! (`ENTRY_POINTS=web=:80/http,websecure=:443/https`) on free loopback ports. `pebble` is a
 //! prerequisite of the ACME test, which fails without it.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;

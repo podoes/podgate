@@ -7,7 +7,7 @@
 //! meet a failing server sends requests until one does, and checks what every server saw: which
 //! requests reached it, how often, and with which body.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

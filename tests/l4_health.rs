@@ -3,7 +3,7 @@
 //! probe, the port override and the PROXY header, the bounds of a probe, the state across pushes,
 //! the refusal when every server is down and the compile rules.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};

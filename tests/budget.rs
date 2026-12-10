@@ -1,7 +1,7 @@
 //! End to end: per-tenant in-flight and buffer budgets, enforced on the real binary and observed
 //! through `GET /metrics` on its admin socket.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

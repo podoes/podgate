@@ -1,7 +1,7 @@
 //! The `headers` and `content_type` middlewares: header edits, security headers,
 //! CORS, and the headers a tenant may never touch.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 

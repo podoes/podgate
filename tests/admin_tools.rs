@@ -3,7 +3,7 @@
 //! /v1/snapshot/version` says where a writer's sequence stands, and the `podgate-writer` header
 //! keeps a second writer from replacing the snapshot of the first.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::Duration;

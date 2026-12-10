@@ -7,7 +7,7 @@
     reason = "the quinn and h3 client futures are a few KiB each and a test awaits them once; boxing every call buys nothing"
 )]
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -1370,8 +1370,8 @@ async fn h3_goes_through_middlewares_and_budgets() {
 /// straight into the pipeline, against HTTP/3 through the front and its internal h2c hop. The
 /// two protocols alternate request by request in one loop, so load drift hits both equally.
 /// Prints p50, p90 and p99 per protocol; the median difference bounds the hop's cost (it also
-/// holds QUIC against TCP+TLS). Run alone, under the build lock: `cargo test --release --test h3
-/// h3_hop_latency -- --ignored --nocapture`.
+/// holds QUIC against TCP+TLS). Run alone, under the build lock: `cargo nextest run --release
+/// --test integration --run-ignored only --no-capture -E 'test(=h3::h3_hop_latency)'`.
 #[tokio::test]
 #[ignore = "a measurement, not a check"]
 async fn h3_hop_latency() {

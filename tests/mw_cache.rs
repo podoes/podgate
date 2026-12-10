@@ -2,7 +2,7 @@
 //! never stored, `Vary`, revalidation, collapsed misses, the tenant's budget, isolation between
 //! tenants and apps, and the purge API.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};

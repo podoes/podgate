@@ -2,7 +2,7 @@
 //! weighted round robin, least connections, power of two choices on latency, and the refusal of
 //! unknown algorithm names.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

@@ -3,7 +3,7 @@
 //! and reconnects, the commands that reach the store, authentication, an ACL user, TLS and `db`,
 //! and the rules of the key-value layer. Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;

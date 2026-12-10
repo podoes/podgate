@@ -2,7 +2,7 @@
 //! options, what is reported and left out, the `convert-traefik` command, and the converted file
 //! against the real daemon. Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

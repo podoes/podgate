@@ -3,7 +3,7 @@
 //! TLS client certificates and the promise that the client only reads. Everything that waits has
 //! a deadline.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

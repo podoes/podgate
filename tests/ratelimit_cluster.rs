@@ -6,7 +6,7 @@
 // The builders take the JSON they are given, as the ones in `common` do.
 #![allow(clippy::needless_pass_by_value)]
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -1036,7 +1036,7 @@ fn oha(proxy: SocketAddr, secs: u32, connections: u32) -> (f64, f64, f64, f64, u
 
 /// The latency a cluster-scope limit adds over the same limit at node scope, against a local
 /// `valkey-server`. A measurement, not a check: it prints the numbers recorded in change 0094.
-/// `cargo nextest run --release --run-ignored only cluster_limit_latency --no-capture`
+/// `cargo nextest run --release --test integration --run-ignored only --no-capture -E 'test(=ratelimit_cluster::cluster_limit_latency)'`
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a measurement, not a check: run it with --release and --run-ignored only"]
 async fn cluster_limit_latency() {

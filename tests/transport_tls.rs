@@ -6,7 +6,7 @@
 //! `x-conn` (its connection number), `x-sni`, `x-client-cert` (a digest of the client leaf) and
 //! `x-tls` (the negotiated version).
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

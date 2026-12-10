@@ -3,7 +3,7 @@
 //! charge to the tenant budget, and a hostile document refused with the previous snapshot still
 //! serving.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};

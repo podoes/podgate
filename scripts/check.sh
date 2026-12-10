@@ -13,7 +13,8 @@ fi
 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-cargo test --workspace --all-features --locked
+cargo nextest run --workspace --all-features --locked
+cargo test --workspace --all-features --locked --doc
 # The Yaegi host's Go module; its modules are vendored, so this never downloads. Go is
 # in the devenv shell, so a missing go fails the gate instead of skipping these checks.
 (cd plugins/yaegi-host && export GOFLAGS=-mod=vendor GOPROXY=off GOTOOLCHAIN=local && go vet ./... && go test ./...)

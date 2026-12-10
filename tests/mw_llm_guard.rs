@@ -4,7 +4,7 @@
 //! bounded and charged. The pure rules (verdict parser, text extraction, config limits,
 //! posture) are unit-tested in `src/middleware/guard.rs` and `src/middleware/llm_guard.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

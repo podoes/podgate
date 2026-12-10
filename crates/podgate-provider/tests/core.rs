@@ -1,7 +1,7 @@
 //! Black-box tests of the provider core: merge, trust, upstream policy, push, quarantine and the
 //! real daemon. Everything that waits has a deadline (see `common`).
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

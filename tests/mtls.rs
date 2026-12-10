@@ -1,7 +1,7 @@
 //! End to end: an app with `tls.client_ca_pem` only serves clients holding a certificate from
 //! that CA, apps without it never ask for one, and fronting cannot get around it.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

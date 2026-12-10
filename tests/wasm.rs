@@ -1,7 +1,7 @@
 //! Black-box tests for WASM request filters: real binary, filters written in WAT,
 //! snapshots pushed over the admin socket.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::Duration;

@@ -3,7 +3,7 @@
 //! the tenant, a refusal reaches no upstream and takes no tenant slot, and a slot returns when a
 //! request ends however it ends.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

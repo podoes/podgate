@@ -7,7 +7,7 @@
 //! process: those run the `echo_plugin` example, either started by the test (unmanaged) or by
 //! the `podgate` under test (managed). Every process a test starts is stopped by its pid.
 
-mod common;
+use crate::common;
 
 use std::io::Read;
 use std::net::SocketAddr;

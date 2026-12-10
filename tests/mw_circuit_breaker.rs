@@ -4,7 +4,7 @@
 //! and the recovery ramp run on an injected clock in the unit tests of
 //! `src/middleware/circuit_breaker.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

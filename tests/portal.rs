@@ -6,10 +6,9 @@
 //! listed in `PORTAL_APPS` with a pin over the login's issuer and keys. A viewer is a signed
 //! token whose `tenant` claim names the tenant.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::signer;
 
 use std::path::Path;
 

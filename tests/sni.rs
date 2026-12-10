@@ -1,6 +1,6 @@
 //! The SNI of a TLS connection must match the host its requests name.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

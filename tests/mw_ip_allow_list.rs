@@ -5,7 +5,7 @@
 //! The test client connects from `127.0.0.1`, so `trusted_ips: ["127.0.0.0/8"]` makes it a
 //! trusted proxy whose `X-Forwarded-For` is read, and no policy makes it an ordinary client.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

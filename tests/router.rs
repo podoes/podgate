@@ -2,7 +2,7 @@
 //! compile-time rejection of unknown kinds and bad matchers, tenant isolation of routers, and
 //! path normalization.
 
-mod common;
+use crate::common;
 
 use common::{Podgate, Upstream, app, middleware, router, service, serving, snapshot};
 use serde_json::{Value, json};

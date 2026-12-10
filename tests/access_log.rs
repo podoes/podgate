@@ -2,7 +2,7 @@
 //! switches, hostile input, a sink that never delays requests, the file sink and its rotation,
 //! and the Common Log Format.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

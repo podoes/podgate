@@ -1,6 +1,6 @@
 //! `GET /v1/explain` answers from the live routing table.
 
-mod common;
+use crate::common;
 
 use common::{Podgate, Upstream, app, revision, serving, simple_snapshot, snapshot};
 use serde_json::json;

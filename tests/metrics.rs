@@ -3,7 +3,7 @@
 //! process through [`podgate::observe::metrics`] for what needs a clock or a server state the
 //! binary cannot be told about (the series cap, expiry, server health, certificates).
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

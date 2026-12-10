@@ -4,10 +4,9 @@
 //! WebSockets over HTTP/2. The client and the echo upstream speak raw frames
 //! (`tests/common/ws.rs`).
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::signer;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

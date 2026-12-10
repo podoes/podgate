@@ -8,12 +8,10 @@
 //! The test is the browser: it follows the redirect by hand, answers for the provider through
 //! [`Idp::grant`] and carries the cookies itself.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/mcp/fake.rs"]
-mod fake;
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::fake;
+use crate::signer;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

@@ -1,7 +1,7 @@
 //! Named entry points: `ENTRY_POINTS` listeners, routers scoped to them, per-tenant
 //! access, explain, and the startup errors.
 
-mod common;
+use crate::common;
 
 use std::io::Read;
 use std::process::{Command, Stdio};

@@ -7,7 +7,7 @@
 //! `PATH` (the devenv shell has it) and fails the test with the script's output when it cannot
 //! build. The Go side has its own tests in the module (`go test ./...`).
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

@@ -2,7 +2,7 @@
 //! and orders nothing. The certificates come from the provider's internal CA
 //! (`docs/ref/internal-ca.md`); here a self-signed one stands in.
 
-mod common;
+use crate::common;
 
 use common::{Podgate, TestCert, Upstream, app, serving, snapshot};
 use serde_json::{Value, json};

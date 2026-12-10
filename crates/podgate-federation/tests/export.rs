@@ -6,7 +6,7 @@
     reason = "an unwrap that fails is the test failing, and the message is the line"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;

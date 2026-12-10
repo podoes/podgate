@@ -1,7 +1,7 @@
 //! End to end: snapshots whose declarations conflict on security are refused as a whole with a
 //! `422` that names every conflict, and the previous snapshot keeps serving.
 
-mod common;
+use crate::common;
 
 use common::{Podgate, Upstream, app, serving, snapshot};
 use serde_json::{Value, json};

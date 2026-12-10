@@ -5,7 +5,7 @@
 //!
 //! No secret reaching a log is checked in `ecs_logs.rs`, a binary of its own.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

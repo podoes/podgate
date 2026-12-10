@@ -7,7 +7,7 @@
 //! answered the CA's `acme-tls/1` handshake with a challenge certificate the CA accepted. A
 //! missing `pebble` fails the tests; nothing is skipped.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr};

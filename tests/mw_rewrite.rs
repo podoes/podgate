@@ -2,7 +2,7 @@
 //! `replace_path` and `replace_path_regex` through the real binary, against an upstream that
 //! echoes the request head it received.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

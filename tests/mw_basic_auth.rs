@@ -2,7 +2,7 @@
 //! costs refused at compile, the headers it sets and strips, and the bounds on password
 //! hashing, through the real binary.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

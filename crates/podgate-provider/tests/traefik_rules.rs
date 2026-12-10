@@ -3,7 +3,7 @@
 //! middleware options, and the translated apps against the Docker source, the merge and the real
 //! daemon. Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};

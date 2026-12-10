@@ -2,7 +2,7 @@
 //! doing, read from the live table and the runtime registries, with no secret and no way to
 //! change anything.
 
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 use std::net::SocketAddr;

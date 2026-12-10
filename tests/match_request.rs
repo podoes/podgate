@@ -2,7 +2,7 @@
 //! the real binary: routing by header and decoded query, no peeking at what a middleware adds
 //! after routing, the catch-all rule, compile-time rejections, and explain's near misses.
 
-mod common;
+use crate::common;
 
 use common::{Podgate, Upstream, app, middleware, router, service, serving, snapshot, with_chain};
 use serde_json::{Value, json};

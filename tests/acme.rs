@@ -6,7 +6,7 @@
 //! `pebble-challtestsrv`, which answers every name with 127.0.0.1, and its HTTP-01 port is the
 //! issuer's plain HTTP listener. A missing `pebble` fails the tests; nothing is skipped.
 
-mod common;
+use crate::common;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};

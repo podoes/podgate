@@ -2,7 +2,7 @@
 //! `h2`. The queue, sampling and caps are change 0067's and tested in `tests/tracing.rs`; these
 //! tests cover what the gRPC wire adds and that the same protections hold on it.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;

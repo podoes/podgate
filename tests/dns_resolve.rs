@@ -4,7 +4,7 @@
 //! loopback, so a backend can listen on the same port on each, and a policy file that denies
 //! one of them tells an allowed answer from a refused one.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

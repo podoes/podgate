@@ -1,7 +1,7 @@
 //! Passive outlier ejection (`passive` on a `loadbalancer`), through the real proxy. The state
 //! machine on a controlled clock is tested in `src/service/outlier.rs`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

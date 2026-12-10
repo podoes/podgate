@@ -6,7 +6,7 @@
 //! `tonic`). The client reaches podgate over TLS with ALPN `h2`, the way a gRPC client library
 //! does, unless a test is about the cleartext entry point.
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

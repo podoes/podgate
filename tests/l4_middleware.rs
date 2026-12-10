@@ -3,7 +3,7 @@
 //! PROXY protocol header, TLS to a server with the transport's CA, server name and client
 //! certificate, `termination_delay_ms`, and the posture entries of a plan.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};

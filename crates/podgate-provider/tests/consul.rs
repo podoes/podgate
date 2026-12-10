@@ -4,7 +4,7 @@
 //!
 //! The token never reaching a log is checked in `consul_logs.rs`, a binary of its own.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

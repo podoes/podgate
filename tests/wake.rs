@@ -2,7 +2,7 @@
 //! requested; a snapshot with an upstream releases them; a wake that never comes ends in `503`;
 //! an app with no traffic is reported idle.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

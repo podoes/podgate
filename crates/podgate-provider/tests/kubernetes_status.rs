@@ -11,7 +11,7 @@
 //! chosen objects, or hold it back). `status_accepted_after_push` runs the real engine and the
 //! real daemon. Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -3,7 +3,7 @@
 //! obeys the upstream policy and never follows a redirect, and its state follows the rules of the
 //! registry (kept across unrelated pushes, fresh for a changed check).
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};

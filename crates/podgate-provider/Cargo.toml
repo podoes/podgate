@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+# One binary for the integration tests (`tests/integration.rs`); the files below keep their own
+# because they install a process-global or thread-local tracing subscriber.
+autotests = false
 
 [lints]
 workspace = true
@@ -45,3 +48,47 @@ time = { version = "0.3", default-features = false, features = ["formatting"] }
 
 [dev-dependencies]
 jsonschema = { version = "0.61.2", default-features = false }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "acme_dns"
+path = "tests/acme_dns.rs"
+
+[[test]]
+name = "acme_dns_logs"
+path = "tests/acme_dns_logs.rs"
+
+[[test]]
+name = "acme_logs"
+path = "tests/acme_logs.rs"
+
+[[test]]
+name = "consul_logs"
+path = "tests/consul_logs.rs"
+
+[[test]]
+name = "ecs_logs"
+path = "tests/ecs_logs.rs"
+
+[[test]]
+name = "etcd_logs"
+path = "tests/etcd_logs.rs"
+
+[[test]]
+name = "http_logs"
+path = "tests/http_logs.rs"
+
+[[test]]
+name = "internal_ca_logs"
+path = "tests/internal_ca_logs.rs"
+
+[[test]]
+name = "nomad_logs"
+path = "tests/nomad_logs.rs"
+
+[[test]]
+name = "redis_logs"
+path = "tests/redis_logs.rs"

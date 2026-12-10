@@ -2,7 +2,7 @@
 //! its version and lifecycle, read from the table, bounded, paged by a key, and never showing
 //! what an OpenAPI document holds. Also the plan's posture entry for reopening an API.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 

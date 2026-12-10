@@ -1,0 +1,12 @@
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+[test-groups]
+serial-startup = { max-threads = 1 }
+
+# These modules serialize process start-up with a per-process `STARTUP` mutex; nextest runs each
+# test in its own process, so the group restores the serialization.
+[[profile.default.overrides]]
+filter = 'package(podgate) & binary(integration) & (test(/^acme::/) | test(/^acme_alpn::/) | test(/^acme_dns01::/) | test(/^podkit_contract::/))'
+test-group = 'serial-startup'

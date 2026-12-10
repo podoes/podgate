@@ -6,7 +6,7 @@
 //! identity. The upstream reports what it saw of the client in `x-peer-id` and `x-peer-serial`
 //! and `x-conn` (its connection number).
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;

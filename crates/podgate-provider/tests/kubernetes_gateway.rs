@@ -9,7 +9,7 @@
 //! rest run the source against the fake API server (`common/k8s.rs`) and one runs a snapshot
 //! through the real daemon. Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

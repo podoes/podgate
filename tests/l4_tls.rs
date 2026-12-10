@@ -4,7 +4,7 @@
 
 // The builders take the JSON literal a test writes at the call site by value.
 #![allow(clippy::needless_pass_by_value)]
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

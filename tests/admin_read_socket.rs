@@ -1,7 +1,7 @@
 //! End to end: the daemon's opt-in read-only socket (`ADMIN_READ_SOCKET`). It serves the overview
 //! summary and nothing else, refuses every write, and answers as the admin socket does.
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};

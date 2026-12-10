@@ -2,7 +2,7 @@
 //! and how its objects fare in the merge (tenants, hosts, upstream policy) and in the engine.
 //! Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};

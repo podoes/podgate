@@ -6,7 +6,7 @@
 //! `trusted_ips: ["127.0.0.0/8"]` makes it a trusted proxy and the default (no policy) makes it
 //! an ordinary client.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

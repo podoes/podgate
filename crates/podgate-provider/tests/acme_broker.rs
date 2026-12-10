@@ -6,7 +6,7 @@
 //! the real daemon against `pebble`: nothing is skipped, a missing `pebble` or daemon binary
 //! fails them. Every wait has a deadline.
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

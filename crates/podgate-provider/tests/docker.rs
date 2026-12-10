@@ -2,7 +2,7 @@
 //! (`tests/common/docker.rs`): labels, addresses, tenants, container states, events, outages and
 //! how its objects fare in the merge. Everything that waits has a deadline.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

@@ -3,12 +3,10 @@
 //! file sink, and the operator's replay. The record, the redaction and the ring bounds are
 //! unit-tested in `src/mcp_audit.rs`; the same test names appear there.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/mcp/fake.rs"]
-mod fake;
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::fake;
+use crate::signer;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

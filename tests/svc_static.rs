@@ -1,7 +1,7 @@
 //! End to end: the `static` service on the real binary. Static roots come from the operator's
 //! `STATIC_ROOTS_FILE`; every test builds its own temporary tree and starts its own `podgate`.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::os::unix::fs::symlink;

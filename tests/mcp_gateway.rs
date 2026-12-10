@@ -3,10 +3,9 @@
 //! unit-tested in `src/middleware/mcp.rs` and its submodules; here every way a call can reach a
 //! server, or fail to, runs end to end.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/mcp/fake.rs"]
-mod fake;
+use crate::fake;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

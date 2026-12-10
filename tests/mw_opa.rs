@@ -2,10 +2,9 @@
 //! the call can fail closes the door with `503`. The pure rules (address, limits, the answer
 //! reader, the input) are unit-tested in `src/middleware/opa.rs` and `opa/verdict.rs`.
 
-mod common;
+use crate::common;
 
-#[path = "fixtures/jwt/signer.rs"]
-mod signer;
+use crate::signer;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

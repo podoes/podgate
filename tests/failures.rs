@@ -1,6 +1,6 @@
 //! Failed-request recording and replay, end to end through the real binary.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU16, Ordering};

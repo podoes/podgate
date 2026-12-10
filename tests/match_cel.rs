@@ -2,7 +2,7 @@
 //! rejections, the static cost limit, bounded evaluation, errors that are non-matches and are
 //! counted, the claim and catch-all rules, and explain.
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

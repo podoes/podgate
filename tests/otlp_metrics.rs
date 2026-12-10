@@ -3,7 +3,7 @@
 //! compare every exported sample with a scrape taken at the same moment; the transport (retries,
 //! TLS, headers) is the span exporter's and is tested in `tests/tracing*.rs`.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

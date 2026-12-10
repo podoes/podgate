@@ -4,7 +4,7 @@
 //! The test upstream numbers every connection it accepts and answers each request with
 //! `x-conn: <number>`, so a test sees which upstream connection served which request.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::Duration;

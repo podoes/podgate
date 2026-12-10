@@ -7,7 +7,7 @@
 //! `x-proto` (`h2` or `http/1.1`) and `x-conn` (the number of the connection it came on), and
 //! the [`Stats`] count connections, streams in flight and requests.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};

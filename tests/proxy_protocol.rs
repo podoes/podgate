@@ -5,7 +5,7 @@
 //! decides whether that peer may send a header. The upstream echoes the request headers it saw,
 //! which is how a test sees the client address podgate believes.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

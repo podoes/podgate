@@ -1,7 +1,7 @@
 //! A canary revision gains traffic only while it stays healthy, and the control plane hears about
 //! a regression. Intervals are one second: the shortest the snapshot allows.
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
