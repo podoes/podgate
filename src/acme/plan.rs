@@ -10,9 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use instant_acme::CertificateIdentifier;
-use rustls_pki_types::CertificateDer;
+use instant_acme::{CertificateIdentifier, Key};
 use rustls_pki_types::pem::PemObject;
+use rustls_pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use thiserror::Error;
 
 use super::alpn01::{self, Answer};
@@ -393,6 +393,25 @@ pub(super) fn decode_hmac_key(encoded: &str) -> Result<Vec<u8>, base64::DecodeEr
     URL_SAFE_NO_PAD.decode(normalized)
 }
 
+/// Refuses an account key the ACME client cannot load at push time, not when the first order
+/// fails: the client takes a PKCS#8 ECDSA P-256 key (ES256) and nothing else. The reason never
+/// quotes the key.
+fn check_account_key(pem: &str) -> Result<(), PlanError> {
+    let der = PrivatePkcs8KeyDer::from_pem_slice(pem.as_bytes()).map_err(|_| {
+        invalid(
+            "account_key_pem",
+            "is not a PKCS#8 PEM private key (`PRIVATE KEY`)",
+        )
+    })?;
+    Key::from_pkcs8_der(der).map_err(|_| {
+        invalid(
+            "account_key_pem",
+            "is not an ECDSA P-256 key: the ACME client takes P-256 (ES256) PKCS#8 keys only",
+        )
+    })?;
+    Ok(())
+}
+
 fn validate(acme: &Acme) -> Result<(), PlanError> {
     if acme.issuer_node.is_empty() {
         return Err(invalid("issuer_node", "is empty"));
@@ -405,6 +424,9 @@ fn validate(acme: &Acme) -> Result<(), PlanError> {
             "eab",
             "cannot be combined with account_key_pem: a CA binds an external account only when it creates the account",
         ));
+    }
+    if let Some(pem) = &acme.account_key_pem {
+        check_account_key(pem)?;
     }
     if let Some(eab) = &acme.eab {
         if eab.key_id.is_empty() {
@@ -534,6 +556,52 @@ mod test {
         .expect("generates")
         .cert
         .pem()
+    }
+
+    fn plan_with_key(pem: &str) -> Result<Plan, PlanError> {
+        let snapshot: Snapshot = serde_json::from_value(serde_json::json!({
+            "version": 1, "tenants": [], "apps": [],
+            "acme": {
+                "issuer_node": "n1", "directory_url": "https://ca.test/dir",
+                "account_key_pem": pem,
+            },
+        }))
+        .expect("valid");
+        Plan::compile(&snapshot, &[], &[])
+    }
+
+    #[test]
+    fn acme_account_key_must_be_a_p256_pkcs8_key() {
+        let p256 = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+            .expect("key")
+            .serialize_pem();
+        assert!(
+            plan_with_key(&p256).is_ok(),
+            "a P-256 key is what podkit sends"
+        );
+        let p384 = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)
+            .expect("key")
+            .serialize_pem();
+        let refused = plan_with_key(&p384).expect_err("P-384 is not loadable");
+        let text = refused.to_string();
+        assert!(
+            text.contains("account_key_pem") && text.contains("P-256"),
+            "{text}"
+        );
+        assert!(
+            !text.contains(p384.lines().nth(1).expect("a body line")),
+            "the key is never quoted: {text}"
+        );
+        for junk in [
+            "pem",
+            "",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        ] {
+            let text = plan_with_key(junk)
+                .expect_err("junk is refused")
+                .to_string();
+            assert!(text.contains("account_key_pem"), "{junk:?}: {text}");
+        }
     }
 
     #[test]

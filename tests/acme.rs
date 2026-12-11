@@ -703,3 +703,45 @@ async fn on_demand_requested_hosts_are_ordered() {
         "a host of no app is never ordered"
     );
 }
+
+#[tokio::test]
+async fn acme_refuses_an_account_key_the_client_cannot_load_when_the_snapshot_is_pushed() {
+    // The ACME client takes ECDSA P-256 keys only. A P-384 key used to be accepted and to fail at
+    // the first order, with the reason in a log line.
+    let podgate = node("n1").await;
+    let upstream = Upstream::start("x").await;
+    let push = |version: u64, key: &str| {
+        let mut pushed = snapshot(
+            version,
+            &[app("a", &["a.test"], &[serving("r1", upstream.addr)])],
+        );
+        pushed["acme"] = json!({
+            "issuer_node": "n1", "directory_url": "https://ca.test/dir",
+            "account_key_pem": key,
+        });
+        let podgate = &podgate;
+        async move { podgate.push_snapshot(&pushed).await }
+    };
+    let p384 = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)
+        .expect("key")
+        .serialize_pem();
+    let refused = push(1, &p384).await;
+    assert_eq!(refused.status, 422, "{refused:?}");
+    assert!(
+        refused.body.contains("invalid_acme") && refused.body.contains("account_key_pem"),
+        "{}",
+        refused.body
+    );
+    assert!(
+        !refused
+            .body
+            .contains(p384.lines().nth(1).expect("a body line")),
+        "the key is not echoed: {}",
+        refused.body
+    );
+    let p256 = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+        .expect("key")
+        .serialize_pem();
+    let accepted = push(2, &p256).await;
+    assert_eq!(accepted.status, 200, "{accepted:?}");
+}

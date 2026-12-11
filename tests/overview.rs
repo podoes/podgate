@@ -821,9 +821,17 @@ fn planted(upstream: SocketAddr) -> (Value, Vec<String>) {
     let sticky = plant("sticky-cookie");
     plants.push(sticky.clone());
     let skew = plant("skew-secret-0123456789");
-    let account = plant("account-key");
+    // A key the ACME client can load: a snapshot with any other account key is refused.
+    let account = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+        .expect("account key")
+        .serialize_pem();
     let key_authorization = plant("key-authorization");
-    plants.extend([skew.clone(), account.clone(), key_authorization.clone()]);
+    plants.extend([
+        skew.clone(),
+        account.clone(),
+        pem_body(&account),
+        key_authorization.clone(),
+    ]);
 
     let mut a = app("a", &["a.test"], &[serving("r1", upstream)]);
     a["tls"]["client_ca_pem"] = json!(ca.pem);

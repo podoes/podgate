@@ -977,7 +977,7 @@ podgate keeps no state on disk and never calls the control plane, so certificate
 |`issuer_node`|`NODE_NAME` of the one node that orders. Every node serves answers; only this one talks to the CA.|
 |`directory_url`|ACME directory, `https://...`.|
 |`contact`|Contact URIs of the account (`mailto:...`). Used when podgate creates the account.|
-|`account_key_pem`|PKCS#8 PEM of the account key, so restarts and issuer changes keep one account. Absent: a fresh in-memory account per issuer start (mind the CA's account rate limit). Excludes `eab`.|
+|`account_key_pem`|PKCS#8 PEM of the account key, so restarts and issuer changes keep one account. An ECDSA P-256 key only (what podkit generates): the ACME client loads no other, so any other key, or anything that is not a PKCS#8 PEM, is refused when the snapshot is pushed (`invalid_acme`, naming `account_key_pem`, never quoting the key). Absent: a fresh in-memory account per issuer start (mind the CA's account rate limit). Excludes `eab`.|
 |`eab`|`{key_id, hmac_key}` external account binding (base64url key) for CAs that require one. Excludes `account_key_pem`: a CA binds only at account creation.|
 |`challenges`|`[{token, key_authorization}]` (HTTP-01, served by every node on the plain HTTP listener) or `[{name, key_authorization}]` (TLS-ALPN-01, answered by every node on the TLS listener) the control plane pushes back after `acme_challenge` events. Exactly one of `token` and `name` per entry; at most 1024 `name` entries.|
 |`requested_hosts`|Exact hosts of `on_demand` apps the control plane approves for ordering (see below).|
