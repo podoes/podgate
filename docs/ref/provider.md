@@ -40,6 +40,7 @@ TOML. Unknown keys are errors. Every error names its field (`tenant[1].hosts[0]:
 | `[[source]]` | | `kind`, `name`, and the source's own keys. |
 | `[snapshot]` | absent | The operator's part of the snapshot, copied into every snapshot as written: `revert_window_secs`, `observability` (access log, metrics, tracing), and `skew_secret_file`, a path to a file holding the skew secret (at least 16 bytes, one trailing newline removed). The secret is never written in the TOML: an inline `skew_secret` is an unknown key. An unreadable or short file fails the configuration load. Unset means the field is absent from the snapshot. `print` shows every secret (`skew_secret`, certificate keys, the ACME account key) as `[redacted]`; the logs never carry snapshot bodies. The `acme` object is not a key of `[snapshot]`: ACME is configured in `[acme]` below, which also runs the broker that answers podgate's ACME events. |
 | `[acme]` | absent | `enabled`, `mode` (`broker` or `follower`), `state_dir`, `directory_url`, `issuer_node`, `contact`, `eab`, `account_key_file`, `challenge_lead_ms`, `[acme.on_demand]`, `[[acme.dns]]` (DNS-01 solvers, `docs/ref/provider-acme-dns.md`). Writes the snapshot's `acme` object and the certificates podgate issues. See `docs/ref/provider-acme.md`. |
+| `[[secret_store]]` | none | `name`, `type` (`vault` or `file`), `tenants`, `refresh_secs`, and the Vault or directory settings. Resolves `secret://` references in apps. See `docs/ref/provider-secrets.md`. |
 | `[ca]` | absent | `enabled`, `dir`, `allowed_suffixes`, `allow_wildcards`, `leaf_days`. The internal CA: issues leaf certificates for apps with `tls.mode = "internal"` from a name-constrained intermediate and pushes them in `certificates`; `podgate-provider ca init` makes the CA. See `docs/ref/internal-ca.md`. |
 
 Rules the loader checks: tenant and source names are `[a-z0-9][a-z0-9._-]{0,63}`; a tenant is not called `default`; ids and source names are unique; weights and budgets are at least 1; two tenants' `hosts` never overlap (a wildcard that reaches another tenant's exact name is an error); `label_sources` names configured sources; an entry point is exclusive to one tenant.
@@ -136,6 +137,7 @@ Codes in the status and the log. `dropped` means the object stayed out of the sn
 | `invalid_app`, `invalid_certificate` | yes | An empty app id, a certificate without hosts. |
 | `app_id_collision` | yes | Another, older object has the id. |
 | `duplicate_object`, `origin_mismatch`, `unknown_source` | yes | A source sent an object twice, under another source's name, or the update is from a source that is not configured. |
+| `secret_forbidden`, `secret_unavailable`, `secret_invalid` | yes | A `secret://` reference to a store the tenant may not use, to a value that is not available, or that is not well formed (`docs/ref/provider-secrets.md`). |
 
 ## Against Traefik
 

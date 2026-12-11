@@ -559,12 +559,12 @@ enum Answer {
 }
 
 /// An answer's head and body, with the task that drives its connection.
-struct Exchange {
-    response: http::Response<Incoming>,
-    _driver: Abort,
+pub(crate) struct Exchange {
+    pub(crate) response: http::Response<Incoming>,
+    pub(crate) _driver: Abort,
 }
 
-async fn send<S>(stream: S, request: Request<Empty<Bytes>>) -> Result<Exchange, String>
+pub(crate) async fn send<S>(stream: S, request: Request<Empty<Bytes>>) -> Result<Exchange, String>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {

@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
+cap-std = "4.0.3"
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 bytes = "1.12.2"
 hickory-proto = { version = "0.26.3", features = ["dnssec-aws-lc-rs"] }
@@ -92,6 +93,10 @@ path = "tests/nomad_logs.rs"
 [[test]]
 name = "redis_logs"
 path = "tests/redis_logs.rs"
+
+[[test]]
+name = "secrets_logs"
+path = "tests/secrets_logs.rs"
 
 [features]
 # A FIPS 140-3 build of the TLS stack; see docs/ref/crypto.md.

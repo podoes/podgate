@@ -25,6 +25,7 @@ use crate::ca::names::Policy as CaPolicy;
 use crate::ca::{CaView, Wants};
 use crate::config::{Config, Operator, TenantConfig};
 use crate::policy::UpstreamPolicy;
+use crate::secrets::Secrets;
 use crate::source::{ObjectKind, ObjectRef, SourceApp, SourceCertificate, State, TenantClaim};
 use crate::trust::{HostPattern, Problem, Resolved, RouterHosts, Trust};
 
@@ -33,7 +34,8 @@ use crate::trust::{HostPattern, Problem, Resolved, RouterHosts, Trust};
 pub struct Finding {
     /// A stable code: `foreign_host_claim`, `unknown_tenant`, `catch_all_not_allowed`,
     /// `upstream_forbidden`, `invalid_matcher`, `invalid_host`, `app_id_collision`,
-    /// `label_ignored`, `quarantined`, `quarantine_released` and a few more, each documented in
+    /// `label_ignored`, `secret_forbidden`, `secret_unavailable`, `secret_invalid`, `quarantined`,
+    /// `quarantine_released` and a few more, each documented in
     /// `docs/ref/provider.md`.
     pub code: &'static str,
     /// The object's source.
@@ -70,6 +72,8 @@ pub struct Merged {
     included: Vec<Included>,
     fingerprint: Box<str>,
     claims: Arc<Claims>,
+    /// The values substituted for secret references, for `redacted_body`. Never printed.
+    secret_values: Vec<Arc<str>>,
 }
 
 /// `Debug` leaves the snapshot out: it holds private keys.
@@ -125,13 +129,32 @@ impl Merged {
     }
 
     /// Like [`Self::body`] with every secret shown as `[redacted]`: what `print` shows. The
-    /// secrets are the skew secret, certificate and ACME account keys, and the EAB HMAC key.
+    /// secrets are the skew secret, certificate and ACME account keys, the EAB HMAC key and every
+    /// value a `secret://` reference was replaced by.
     #[must_use]
     pub fn redacted_body(&self, version: u64) -> String {
         let mut snapshot = self.snapshot.clone();
         snapshot.version = version;
         let value = serde_json::to_value(&snapshot).unwrap_or(Value::Null);
-        sorted(redact(value)).to_string()
+        let mut value = redact(value);
+        if !self.secret_values.is_empty() {
+            hide_values(&mut value, &self.secret_values);
+        }
+        sorted(value).to_string()
+    }
+}
+
+/// Replaces every string equal to one of `values` by `[redacted]`.
+fn hide_values(value: &mut Value, values: &[Arc<str>]) {
+    match value {
+        Value::String(text) => {
+            if values.iter().any(|secret| **secret == **text) {
+                *text = "[redacted]".to_owned();
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| hide_values(item, values)),
+        Value::Object(map) => map.values_mut().for_each(|item| hide_values(item, values)),
+        _ => {}
     }
 }
 
@@ -191,6 +214,7 @@ pub struct Merger {
     entry_points: Vec<EntryPointPolicy>,
     operator: Operator,
     ca: Option<CaPolicy>,
+    secrets: Arc<Secrets>,
 }
 
 /// An object waiting to be looked at, in age order.
@@ -292,7 +316,21 @@ impl Merger {
                 .ca
                 .as_ref()
                 .map(crate::ca::settings::CaSettings::policy),
+            secrets: Arc::new(Secrets::new(&config.secret_stores)),
         }
+    }
+
+    /// Replaces the stores. Tests use it to shorten their pause.
+    #[must_use]
+    pub fn with_secrets(mut self, secrets: Arc<Secrets>) -> Self {
+        self.secrets = secrets;
+        self
+    }
+
+    /// The stores the apps' `secret://` references resolve against. The engine keeps them fresh.
+    #[must_use]
+    pub fn secrets(&self) -> &Arc<Secrets> {
+        &self.secrets
     }
 
     /// Merges `states` (one per source name), leaving out objects in `excluded`, with no ACME
@@ -453,6 +491,22 @@ impl Merger {
         else {
             return;
         };
+        let resolved = match self.secrets.resolve_app(&source_app.app, &tenant.tenant.id) {
+            Ok(resolved) => resolved,
+            Err(problems) => {
+                for problem in problems {
+                    notes.problem(problem);
+                }
+                return;
+            }
+        };
+        let app = match &resolved {
+            Some(resolved) => {
+                run.secret_values.extend(resolved.values.iter().cloned());
+                &resolved.app
+            }
+            None => app,
+        };
         let mut hosts_seen: BTreeSet<HostPattern> = BTreeSet::new();
         for router in &app.routers {
             let hosts = match RouterHosts::of(router) {
@@ -590,6 +644,7 @@ struct Run {
     included: Vec<Included>,
     ids: BTreeMap<Box<str>, Box<str>>,
     seen: BTreeSet<ObjectRef>,
+    secret_values: BTreeSet<Arc<str>>,
 }
 
 impl Run {
@@ -634,6 +689,7 @@ impl Run {
             findings: self.findings,
             included: self.included,
             claims: Arc::new(claims),
+            secret_values: self.secret_values.into_iter().collect(),
         }
     }
 

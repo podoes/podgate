@@ -22,6 +22,7 @@ mod kubernetes_status;
 mod kv_layouts;
 mod nomad;
 mod redis_source;
+mod secrets;
 mod swarm;
 mod traefik_file;
 mod traefik_rules;

@@ -669,7 +669,9 @@ impl Harness {
             .collect();
         // Top-level keys must come before any table, so the sources go last.
         let config = config(&admin.path, &format!("{extra}\n{sources_toml}"));
-        let mut engine = Engine::new(config, UpstreamPolicy::builtin()).with_tuning(fast_tuning());
+        let mut engine = Engine::new(config, UpstreamPolicy::builtin())
+            .with_tuning(fast_tuning())
+            .with_secret_timing(Duration::from_millis(30), Duration::from_millis(200));
         let mut handles = BTreeMap::new();
         for name in source_names {
             let (source, handle) = scripted(name);

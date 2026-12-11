@@ -39,6 +39,7 @@ use crate::merge::{Finding, Merged, Merger};
 use crate::policy::UpstreamPolicy;
 use crate::push::{AdminClient, Answer, Backoff, ClientError, Debounce, Live, Tuning};
 use crate::quarantine::{self, BisectError, Culprit, Quarantine, Validate, Verdict};
+use crate::secrets::Secrets;
 use crate::source::{ObjectRef, Source, State, Update, UpdateBody};
 
 /// Times a push may find the version moved under it before the round is treated as a failure.
@@ -230,6 +231,7 @@ pub struct Engine {
     ca_view: Arc<CaView>,
     ca_wants: Option<watch::Sender<Option<Arc<Wants>>>>,
     ca_error: Option<Box<str>>,
+    secrets: Arc<Secrets>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -247,8 +249,10 @@ impl Engine {
     pub fn new(config: Config, policy: UpstreamPolicy) -> Self {
         let tuning = Tuning::default();
         let (updates, inbox) = mpsc::channel(64);
+        let merger = Merger::new(&config, policy);
         Self {
-            merger: Merger::new(&config, policy),
+            secrets: Arc::clone(merger.secrets()),
+            merger,
             client: AdminClient::new(&config.admin_socket, tuning.request_timeout),
             config,
             tuning,
@@ -305,6 +309,16 @@ impl Engine {
             Box::pin(source.run(updates))
         }));
         Ok(())
+    }
+
+    /// Sets how long a store waits between two reads and how often it reads again. Tests shorten
+    /// both.
+    #[must_use]
+    pub fn with_secret_timing(mut self, gap: Duration, refresh: Duration) -> Self {
+        let secrets = Secrets::new(&self.config.secret_stores).with_timing(gap, refresh);
+        self.merger = self.merger.with_secrets(Arc::new(secrets));
+        self.secrets = Arc::clone(self.merger.secrets());
+        self
     }
 
     /// Registers the DNS-01 solver that publishes TXT records for the ACME broker.
@@ -515,6 +529,12 @@ impl Engine {
             self.ca_wants = Some(handle.wants);
             debounce.note(self.now_ms());
         }
+        let mut secrets_changed = None;
+        let mut secrets_task = None;
+        if !self.secrets.is_empty() {
+            secrets_changed = Some(self.secrets.subscribe());
+            secrets_task = Some(tokio::spawn(Arc::clone(&self.secrets).run()));
+        }
         let resync = self.config.resync;
         let mut resync_tick = tokio::time::interval_at(Instant::now() + resync, resync);
         resync_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -567,6 +587,13 @@ impl Engine {
                     self.ca_stopped(ended);
                     continue;
                 }
+                changed = Box::pin(secrets_moved(&mut secrets_changed)) => {
+                    if !changed {
+                        secrets_changed = None;
+                    }
+                    debounce.note(self.now_ms());
+                    continue;
+                }
                 () = sleep_until(wake) => Mode::Changed,
                 _ = resync_tick.tick() => {
                     let now = self.now_ms();
@@ -607,6 +634,9 @@ impl Engine {
             }
         };
         if let Some(task) = &acme_task {
+            task.abort();
+        }
+        if let Some(task) = &secrets_task {
             task.abort();
         }
         if let Some(task) = &ca_task {
@@ -875,7 +905,12 @@ impl Engine {
             }
             self.apply(update);
         }
-        let merged = self.merge();
+        let mut merged = self.merge();
+        if self.secrets.has_missing() {
+            // The merge asked the stores for values it did not have; read them once and merge again.
+            let _ = tokio::time::timeout_at(deadline, Box::pin(self.secrets.refresh())).await;
+            merged = self.merge();
+        }
         self.publish(Some(&merged));
         Ok(merged)
     }
@@ -1001,6 +1036,15 @@ fn duration_ms(duration: Duration) -> u64 {
 async fn sleep_until(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Waits for a secret to appear or change. `false`: the stores are gone. Never ready when there
+/// are none.
+async fn secrets_moved(changes: &mut Option<watch::Receiver<u64>>) -> bool {
+    match changes {
+        Some(changes) => changes.changed().await.is_ok(),
         None => std::future::pending().await,
     }
 }

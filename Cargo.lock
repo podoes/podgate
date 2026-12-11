@@ -3129,6 +3129,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "bytes",
+ "cap-std",
  "hickory-proto",
  "hickory-resolver",
  "http",

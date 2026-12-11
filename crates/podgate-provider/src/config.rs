@@ -21,6 +21,8 @@
 //! name = "docker-prod"
 //! ```
 //!
+//! `[[secret_store]]` entries (Vault or a directory) are described in `docs/ref/provider-secrets.md`.
+//!
 //! Every error names the field it is about. Unknown keys are errors: a misspelt option must not
 //! turn a rule off. `[[source]]` entries keep their own keys for the source's module to read.
 
@@ -138,6 +140,8 @@ pub struct Config {
     pub acme: Option<AcmeSettings>,
     /// The internal CA, when `[ca]` is enabled.
     pub ca: Option<crate::ca::settings::CaSettings>,
+    /// The stores `secret://` references resolve against.
+    pub secret_stores: Vec<crate::secrets::StoreSettings>,
 }
 /// The snapshot fields no source declares: the operator's `[snapshot]` section. A provider-only
 /// node has no other writer for them, so the provider copies them into every snapshot verbatim.
@@ -218,6 +222,8 @@ struct RawConfig {
     snapshot: Option<RawSnapshot>,
     acme: Option<RawAcme>,
     ca: Option<crate::ca::settings::RawCa>,
+    #[serde(default)]
+    secret_store: Vec<crate::secrets::RawStore>,
 }
 
 /// A tenant or source name: lowercase letters, digits, `.`, `_` and `-`, starting with a letter
@@ -329,6 +335,12 @@ impl Config {
         let operator = operator(raw.snapshot)?;
         let acme = crate::acme::settings::parse(raw.acme)?;
         let ca = crate::ca::settings::parse(raw.ca)?;
+        let known: BTreeSet<&str> = tenants
+            .iter()
+            .map(|tenant| &*tenant.id)
+            .chain([DEFAULT_TENANT])
+            .collect();
+        let secret_stores = crate::secrets::parse(raw.secret_store, &known)?;
         Ok(Self {
             admin_socket: raw.admin_socket,
             upstream_policy_file: raw.upstream_policy_file,
@@ -341,6 +353,7 @@ impl Config {
             operator,
             acme,
             ca,
+            secret_stores,
         })
     }
 
