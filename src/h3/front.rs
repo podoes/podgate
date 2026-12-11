@@ -185,9 +185,11 @@ impl Front {
             .enable_webtransport(false)
             .enable_extended_connect(false)
             .enable_datagram(false);
-        let mut h3 = match builder
-            .build::<_, Bytes>(h3_quinn::Connection::new(connection.clone()))
-            .await
+        // h3 0.0.9's setup future is 4.9 KiB: boxed, once per connection.
+        let mut h3 = match Box::pin(
+            builder.build::<_, Bytes>(h3_quinn::Connection::new(connection.clone())),
+        )
+        .await
         {
             Ok(h3) => h3,
             Err(err) => {
