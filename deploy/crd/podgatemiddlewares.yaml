@@ -1408,7 +1408,13 @@ spec:
                     minimum: 0
                     type: integer
                   mode:
-                    x-kubernetes-preserve-unknown-fields: true
+                    description: '`gateway` or `client`.'
+                    enum:
+                    - gateway
+                    - client
+                    - block
+                    - detect
+                    type: string
                   model:
                     description: The model every request asks for, unless the client may choose.
                     nullable: true

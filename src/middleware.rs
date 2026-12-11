@@ -263,6 +263,7 @@ pub struct FinishCx<'a> {
 }
 
 /// A [`FinishCx::gen_ai`] nobody reads, for the paths that run no request to its end.
+#[cfg(test)]
 pub(crate) static NO_GEN_AI: Mutex<Option<GenAi>> = Mutex::new(None);
 
 /// How an attempt to reach a server failed, for [`Kind::on_upstream_error`]. Only failures the

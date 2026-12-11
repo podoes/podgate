@@ -939,7 +939,7 @@ fn https_url(text: &str, field: &str) -> Result<http::Uri, Invalid> {
 }
 
 impl Resource {
-    /// Checks and builds the block. `audiences` are the stage\x27s own.
+    /// Checks and builds the block. `audiences` are the stage's own.
     fn compile(config: &ProtectedResourceConfig, audiences: &[String]) -> Result<Self, Invalid> {
         let resource = https_url(&config.resource, "resource")?;
         if config.authorization_servers.is_empty()

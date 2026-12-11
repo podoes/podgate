@@ -547,6 +547,12 @@ impl Kind for AiGateway {
         Ok(())
     }
 
+    /// The operator's key is an identity the stage put in: a mirror gets it only with
+    /// `forward_credentials`.
+    fn carries_identity(&self, name: &http::HeaderName) -> bool {
+        self.0.auth.as_ref().is_some_and(|auth| auth.name == *name)
+    }
+
     /// Dropping the stage unpins the model; letting the client choose, or choose more, hands
     /// the model to the client.
     fn posture(&self, new: Option<&Self>) -> Vec<&'static str> {

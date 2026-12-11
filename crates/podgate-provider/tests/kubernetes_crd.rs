@@ -1359,6 +1359,22 @@ fn crd_manifests_not_stale() {
     }
 }
 
+/// Two kinds that call a field `mode` and bound it by different string enums (`waf`: `block`,
+/// `detect`; `oauth2_client_credentials`: `gateway`, `client`) must both stay bounded.
+#[test]
+fn crd_a_field_two_kinds_bound_by_enums_keeps_both_enums() {
+    let validator = spec_validator(&crd("podgatemiddlewares.yaml"));
+    let waf = |mode: &str| json!({ "type": "waf", "config": { "ruleset": "crs", "mode": mode } });
+    for mode in ["block", "detect"] {
+        let found = errors(&validator, &waf(mode));
+        assert!(found.is_empty(), "waf mode {mode}: {found:?}");
+    }
+    assert!(
+        !validator.is_valid(&waf("banana")),
+        "a mode no kind has is refused"
+    );
+}
+
 /// A kind that shares a field name with another but describes it differently (the `source` of
 /// `quota` takes a `jwt_claim`) must keep its value limits in the manifests.
 #[test]

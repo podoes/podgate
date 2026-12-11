@@ -1135,3 +1135,54 @@ async fn mirror_identity_from_forward_auth() {
     assert_eq!(copy.header("x-user"), Some("ann"));
     assert_eq!(copy.header("authorization"), Some("Bearer t"));
 }
+
+#[tokio::test]
+async fn mirror_never_copies_the_key_an_ai_gateway_adds() {
+    // `azure_openai` sends the operator's key in `api-key`, which no client-credential rule
+    // names: the mirror must not receive it all the same.
+    let dir = std::env::temp_dir().join(format!("podgate-mirror-ai-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(dir.join("key"), "sk-mirror-planted-77").expect("key");
+    let credentials = dir.join("credentials.json");
+    std::fs::write(
+        &credentials,
+        json!({"azure": {"key_file": dir.join("key"), "tenants": ["t1"]}}).to_string(),
+    )
+    .expect("credentials");
+    let podgate =
+        Podgate::start_with_env(&[("AI_CREDENTIALS_FILE", credentials.to_str().expect("utf-8"))])
+            .await;
+    let main = Server::start("main", Delay::Never).await;
+    let shadow = Server::start("shadow", Delay::Never).await;
+    let gateway = common::with_middleware(
+        mirrored_app(
+            main.addr,
+            &[service("shadow", &[shadow.addr])],
+            mirroring(&[("shadow", 100.0)], json!({})),
+        ),
+        "llm",
+        "ai_gateway",
+        json!({
+            "provider": "azure_openai", "credential": "azure", "model": "m",
+            "azure": {"deployment": "d", "api_version": "2024-06-01"},
+        }),
+    );
+    push(&podgate, 1, gateway).await;
+    let body = r#"{"messages":[]}"#;
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: a.test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let response = podgate.send_raw(request.as_bytes()).await;
+    assert_eq!(response.status, 200, "{response:?}");
+    eventually("the copy", || shadow.count() == 1).await;
+    let at_main = main.requests()[0].clone();
+    assert_eq!(at_main.header("api-key"), Some("sk-mirror-planted-77"));
+    let copy = shadow.requests()[0].clone();
+    assert!(
+        !copy.head.to_ascii_lowercase().contains("api-key")
+            && !copy.head.contains("sk-mirror-planted-77"),
+        "the provider key reached the mirror: {}",
+        copy.head
+    );
+}

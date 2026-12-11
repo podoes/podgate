@@ -592,6 +592,16 @@ fn join(known: &Value, schema: &Value) -> Value {
     if same(known, schema) {
         return known.clone();
     }
+    // Two kinds that bound a field by string enums (the `mode` of `waf` and of
+    // `oauth2_client_credentials`) accept the values of both.
+    if let Some(mut merged) = union_string_enums(known, schema) {
+        if let (Some(object), Some(description)) =
+            (merged.as_object_mut(), known.get("description"))
+        {
+            object.insert("description".to_owned(), description.clone());
+        }
+        return merged;
+    }
     let wider = if extends(schema, known) {
         schema
     } else if extends(known, schema) {
@@ -644,6 +654,24 @@ fn merge_enums(nodes: &[Value], description: Option<&Value>) -> Option<Value> {
     }
     merged.insert("enum".to_owned(), Value::Array(values));
     Some(Value::Object(merged))
+}
+
+/// Two plain string enums as one, the values of `left` first; `None` when either is anything else.
+fn union_string_enums(left: &Value, right: &Value) -> Option<Value> {
+    let values = |node: &Value| -> Option<Vec<Value>> {
+        let object = node.as_object()?;
+        if object.get("type")? != "string" {
+            return None;
+        }
+        Some(object.get("enum")?.as_array()?.clone())
+    };
+    let mut merged = values(left)?;
+    for value in values(right)? {
+        if !merged.contains(&value) {
+            merged.push(value);
+        }
+    }
+    Some(json!({ "type": "string", "enum": merged }))
 }
 
 /// Several object nodes as one: the union of their fields. When each branch requires exactly one

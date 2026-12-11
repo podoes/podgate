@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 const APPS: usize = 10_000;
 const TENANTS: usize = 100;
-const PUSHES: usize = 5;
+const PUSHES: usize = 20;
 
 /// One app of tenant `t<i mod 100>`: one router on host `a<i>.example.com`, one `loadbalancer`
 /// with one server on `port`, one `headers` middleware.
@@ -78,15 +78,20 @@ async fn compile_scale_ten_thousand_apps() {
     assert_eq!(response.status, 200, "{response:?}");
     let after_first = rss_kib(podgate.pid());
 
-    // A push that changes one app's server port: the version goes up, app `k` moves.
+    // A push that changes one app's server port: the version goes up, another app moves each time.
     let mut times: Vec<Duration> = Vec::with_capacity(PUSHES);
     for k in 0..PUSHES {
-        ports[k * 1000] = base.wrapping_add(1 + u16::try_from(k).expect("small"));
+        ports[k * 487 % APPS] = base.wrapping_add(1 + u16::try_from(k).expect("small"));
         let pushed = snapshot_of(2 + u64::try_from(k).expect("small"), &ports);
         let started = Instant::now();
         let response = podgate.push_snapshot(&pushed).await;
         times.push(started.elapsed());
         assert_eq!(response.status, 200, "push {k}: {response:?}");
+        println!(
+            "compile_scale: push {k}: {:?}, VmRSS {:.0} MiB",
+            times[k],
+            rss_kib(podgate.pid()) as f64 / 1024.0
+        );
     }
     let after_pushes = rss_kib(podgate.pid());
     times.sort();

@@ -426,16 +426,16 @@ What a `PUT /v1/snapshot` costs when the snapshot is large. Measured by `tests/c
 |Push|Latency|
 |---|---|
 |First push (a daemon with no snapshot)|186 ms|
-|Five pushes that each bump the version and move one app's server port: minimum|189 ms|
-|Five pushes: median|198 ms|
-|Five pushes: maximum|271 ms|
+|Twenty pushes that each bump the version and move one app's server port: minimum|176 ms|
+|Twenty pushes: median|236 ms|
+|Twenty pushes: maximum|275 ms|
 
-The latency is what the client sees: request body, parse, compile of the whole snapshot, the swap and the answer. The daemon's `VmRSS` was 206 MiB after the first push and 398 MiB after the five that followed.
+The latency is what the client sees: request body, parse, compile of the whole snapshot, the swap and the answer. The daemon's `VmRSS` was 206 MiB after the first push, 436 MiB after the third push that followed, and 438 MiB from the fourth to the twentieth: it plateaus, so it is not a leak. Why it settles at twice the first push was not checked: the replaced table lives until the last request holding it ends, and the allocator may keep what it freed.
 
-- **Reading.** The median is 198 ms, far under 1000 ms, so nothing here asks for an incremental compile: a one-app change costs the same as a full push (about 20 µs per app), and a control plane that pushes once a second keeps the daemon busy a fifth of the time. No code changed.
-- **What it does not say.** One run in one process, five pushes, no noise control: the maximum is 1.4 times the median, and other work was running on the machine. One workload: the apps are small and alike, each with one server, no certificate and no TLS. A snapshot with many certificates, large middleware configurations or many routers per app compiles slower. The memory after the later pushes is not explained: it may be the allocator keeping the freed tables (the old table lives until the last request that holds it ends), which was not checked.
-- **Setup.** `cargo build --release` (`lto = "fat"`), commit `d49303b`, rustc 1.99, Linux 6.18.66, AMD Ryzen 7 9850X3D (8 cores, 16 threads), 2026-12-11, the daemon unpinned and the loopback admin socket.
-- **Rerun.** `cargo nextest run --release --locked -p podgate --features fuzzing,h3-stats --test integration --run-ignored only --no-capture -E 'test(/^compile_scale::/)'`. The release build of the test binary takes minutes; the test itself takes two seconds.
+- **Reading.** The median is 236 ms and the maximum 275 ms, far under 1000 ms, so nothing here asks for an incremental compile: a one-app change costs the same as a full push (about 20 µs per app), and a control plane that pushes once a second keeps the daemon busy a quarter of the time. No code changed.
+- **What it does not say.** One run in one process, no noise control, and other work was running on the machine. The latency drifted up during the run: the first eight pushes took 176 to 196 ms and the last ten 253 to 275 ms. The cause was not investigated (the first run of five pushes, before this one, took 189 to 271 ms). One workload: the apps are small and alike, each with one server, no certificate and no TLS. A snapshot with many certificates, large middleware configurations or many routers per app compiles slower.
+- **Setup.** `cargo build --release` (`lto = "fat"`), the tree of the commit that added the 20-push run (the one after `6947a6f`), rustc 1.99, Linux 6.18.66, AMD Ryzen 7 9850X3D (8 cores, 16 threads), 2026-12-11, the daemon unpinned and the loopback admin socket.
+- **Rerun.** `cargo nextest run --release --locked -p podgate --features fuzzing,h3-stats --test integration --run-ignored only --no-capture -E 'test(/^compile_scale::/)'`. The release build of the test binary takes minutes; the test itself takes seven seconds.
 
 ## Rerun
 
