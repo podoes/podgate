@@ -21,6 +21,7 @@ mod budget;
 mod canary;
 mod catalog;
 mod client_ip;
+mod compile_scale;
 mod conflict;
 mod dashboard;
 mod dashboards;
