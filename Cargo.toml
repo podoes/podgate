@@ -73,7 +73,7 @@ tower-http = { version = "0.7.1", features = ["request-id", "timeout", "trace"] 
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 wasmtime = { version = "51.0.1", default-features = false, features = ["cranelift", "runtime", "std"] }
-zentinel-modsec = "0.18.0"
+zentinel-modsec = "0.19.0"
 x509-parser = { version = "0.18.1", default-features = false }
 httparse = "1.10.1"
 x509-ocsp = { version = "0.2.1", features = ["std"] }
