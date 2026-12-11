@@ -156,3 +156,40 @@ async fn compile_scale_ten_thousand_apps() {
         after_pushes as f64 / 1024.0
     );
 }
+
+/// The same snapshot compiled again and again in this process, with no daemon, no swap and no
+/// push: whether the compile itself slows down as the process builds and frees tables, or the
+/// slowdown is in what the daemon keeps between pushes. Run with `--release`.
+#[test]
+#[ignore = "a measurement, not a check: run it with --release and --run-ignored only"]
+fn compile_scale_in_process() {
+    let ports = vec![9_u16; APPS];
+    let snapshot: podgate_model::Snapshot =
+        serde_json::from_value(snapshot_of(1, &ports)).expect("a snapshot");
+    let rounds: usize = std::env::var("COMPILE_SCALE_PUSHES")
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(PUSHES);
+    let mut times = Vec::with_capacity(rounds);
+    for round in 0..rounds {
+        let started = Instant::now();
+        let table = podgate::table::RoutingTable::compile(&snapshot).expect("compiles");
+        let compiled = started.elapsed();
+        let started = Instant::now();
+        drop(table);
+        println!(
+            "compile_scale_in_process: round {round}: compile {compiled:?}, drop {:?}",
+            started.elapsed()
+        );
+        times.push(compiled);
+    }
+    let half = rounds / 2;
+    let (mut early, mut late) = (times[..half].to_vec(), times[half..].to_vec());
+    early.sort();
+    late.sort();
+    println!(
+        "compile_scale_in_process: median compile of the first half {:?}, of the second half {:?}",
+        early[early.len() / 2],
+        late[late.len() / 2]
+    );
+}
