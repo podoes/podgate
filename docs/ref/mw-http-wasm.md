@@ -63,7 +63,7 @@ A call with a bad argument (memory out of bounds, a header name or value that is
 2. It returns `ctx << 32 | next`.
    - `next = 0`: the response the guest wrote answers the client: `set_status_code` (default `200`), response headers, and `write_body(response)`. Its `Content-Length` is the length of the body, whatever the guest set. The request goes no further, and the changes the guest made to the request are dropped.
    - `next = 1`: the request goes on with the changes the guest made to its method, URI, headers and body. Response headers the guest set are applied to the upstream's response.
-3. When `next = 1` and the module exports `handle_response`, the instance stays alive until the upstream's response head arrives, then `handle_response(ctx, 0)` runs on it in the same store, so the memory the guest wrote is still there and the fuel is one budget for the whole request. It may read and change the response status and headers. `is_error` is always `0`: a request that fails before a response head is never reported to the guest.
+3. When `next = 1` and the module exports `handle_response`, the instance stays alive until the upstream's response head arrives, then `handle_response(ctx, 0)` runs on it in the same store, so the memory the guest wrote is still there and the fuel is one budget for the whole request. It may read and change the response status and headers. A request that ends without a response head the guest could see (the upstream refused the connection or timed out, a later stage answered, an error page replaced the response) still gets `handle_response(ctx, 1)`, as the ABI says: after the client has been answered, on a task of its own, with `get_status_code` returning the status the client got (`0` when none was written) and no response headers. What the guest does to the response is dropped.
 
 ### The request body
 
@@ -81,7 +81,6 @@ A body arrives from the client asynchronously, and a run cannot wait for it. The
 
 - **`feature_buffer_response`.** The response body is never buffered. `read_body(response)` reads as empty (end of stream), and `write_body(response)` in `handle_response` traps. A guest can answer with its own body only from `handle_request` with `next = 0`. A guest that changes the status in `handle_response` is applied (the head has not been sent).
 - **Trailers.**
-- **`handle_response` after an error.** See above.
 
 ## Where it sits in a chain
 

@@ -23,7 +23,8 @@
 //! 3. When `next = 1` and the module exports `handle_response`, the instance stays alive (a
 //!    `Live`) until the upstream's response head arrives, and `handle_response(ctx, 0)` runs
 //!    on it in the same store, so the fuel is one budget for the whole request. It may read and
-//!    change the response head.
+//!    change the response head. A request that ends without one still gets `handle_response(ctx, 1)`,
+//!    after the client has been answered, and what the guest does to the response is dropped.
 //!
 //! # What a host call does
 //!
@@ -212,8 +213,9 @@ impl std::fmt::Debug for Live {
 }
 
 impl Live {
-    /// Runs `handle_response` on the response head (`status`, `headers`) in the same store.
-    /// Blocking: call it off the reactor.
+    /// Runs `handle_response` on the response head (`status`, `headers`) in the same store;
+    /// `is_error` says the request ended without a response head the guest could see (`status`
+    /// is then the one the client got, or `0`). Blocking: call it off the reactor.
     ///
     /// # Errors
     ///
@@ -222,6 +224,7 @@ impl Live {
         mut self,
         status: u16,
         headers: HeaderMap,
+        is_error: bool,
     ) -> wasmtime::Result<ResponseEdits> {
         let host = self.store.data_mut();
         host.phase = Phase::Response;
@@ -233,7 +236,7 @@ impl Live {
         }
         self.instance
             .get_typed_func::<(i32, i32), ()>(&mut self.store, "handle_response")?
-            .call(&mut self.store, (self.ctx, 0))?;
+            .call(&mut self.store, (self.ctx, i32::from(is_error)))?;
         let host = self.store.data_mut();
         Ok(ResponseEdits {
             headers: std::mem::take(&mut host.response_ops),
@@ -1124,6 +1127,38 @@ mod test {
                 .expect("runs"),
         );
         assert_eq!(finished.answer.expect("answer").status.as_u16(), 206);
+    }
+
+    #[test]
+    fn handle_response_gets_the_ctx_and_whether_the_request_failed() {
+        // ctx 5, next = 1. handle_response sets the status to 200 + ctx + is_error.
+        let plugin = compile(
+            r#"(module
+            (import "http_handler" "set_status_code" (func $status (param i32)))
+            (memory (export "memory") 1)
+            (func (export "handle_request") (result i64)
+              (i64.or (i64.shl (i64.const 5) (i64.const 32)) (i64.const 1)))
+            (func (export "handle_response") (param $ctx i32) (param $error i32)
+              (call $status (i32.add (i32.add (i32.const 200) (local.get $ctx)) (local.get $error)))))"#,
+        )
+        .expect("compiles");
+        let run = || {
+            done(
+                plugin
+                    .handle_request(call(), view(BodyIn::Absent))
+                    .expect("runs"),
+            )
+            .live
+            .expect("an instance waits for the response")
+        };
+        let ok = run()
+            .handle_response(200, HeaderMap::new(), false)
+            .expect("runs");
+        assert_eq!(ok.status.map(|status| status.as_u16()), Some(205));
+        let failed = run()
+            .handle_response(0, HeaderMap::new(), true)
+            .expect("runs");
+        assert_eq!(failed.status.map(|status| status.as_u16()), Some(206));
     }
 
     #[test]

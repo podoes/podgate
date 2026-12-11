@@ -27,15 +27,15 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use http::Uri;
 use http::header::{CONTENT_LENGTH, TRANSFER_ENCODING};
+use http::{HeaderMap, Uri};
 use pingora::http::{RequestHeader, ResponseHeader};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::buffering::{self, declared_length, expects_continue};
 use super::plugin::ResponsePhase;
-use super::{CompileCx, Flow, Kind, Named, RequestCx, Stage, StageState};
+use super::{CompileCx, FinishCx, Flow, Kind, Named, RequestCx, Stage, StageState};
 use crate::budget::BufferGuard;
 use crate::compile::{Invalid, Rejected};
 use crate::error::AppError;
@@ -128,6 +128,9 @@ struct Active {
     memory: Option<Held>,
     /// The charge for the request body held for a guest that reads it.
     _charge: Option<BufferGuard>,
+    /// For the `handle_response` of a request that never reaches the response head.
+    executor: Executor,
+    app: Arc<str>,
 }
 
 impl HttpWasm {
@@ -445,6 +448,8 @@ impl Kind for HttpWasm {
             live,
             memory,
             _charge: charge,
+            executor: cx.executor.clone(),
+            app: Arc::clone(&bound.app),
         }));
         Ok(Flow::Continue)
     }
@@ -480,6 +485,49 @@ impl Kind for HttpWasm {
             Bytes::new()
         });
         Ok(())
+    }
+
+    /// A request that ends without a response head the plugin could see (the upstream refused
+    /// the connection or timed out, a later stage answered, an error page replaced the response)
+    /// still gets its `handle_response`, with `is_error = 1`, as the ABI says. It runs after the
+    /// client has been answered, on a task of its own; what it does to the response is dropped.
+    fn finished(&self, cx: &FinishCx<'_>, state: &mut State) {
+        let Some(active) = state.0.as_deref_mut() else {
+            return;
+        };
+        let Some(live) = active.live.take() else {
+            return;
+        };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (memory, executor, app) = (
+            active.memory.take(),
+            active.executor.clone(),
+            Arc::clone(&active.app),
+        );
+        let status = cx.status.unwrap_or(0);
+        runtime.spawn(async move {
+            // The instance's memory stays charged until the guest is done.
+            let _memory = memory;
+            let Ok(worker) = executor.admit(None, 0).await else {
+                return;
+            };
+            let joined = tokio::task::spawn_blocking(move || {
+                let _worker = worker;
+                live.handle_response(status, HeaderMap::new(), true)
+            })
+            .await;
+            match joined {
+                Ok(Ok(_)) => {}
+                Ok(Err(err)) => {
+                    tracing::warn!(app = &*app, cause = %err, "http_wasm plugin failed in handle_response");
+                }
+                Err(err) => {
+                    tracing::warn!(app = &*app, cause = %err, "http_wasm plugin failed in handle_response");
+                }
+            }
+        });
     }
 
     /// A plugin that is gone is a check that is gone; one whose module, limits or config differ
@@ -525,7 +573,7 @@ impl HttpWasm {
             let headers = cx.response.headers.clone();
             let joined = tokio::task::spawn_blocking(move || {
                 let _worker = worker;
-                live.handle_response(status, headers)
+                live.handle_response(status, headers, false)
             })
             .await;
             // The instance is gone; so is its memory.

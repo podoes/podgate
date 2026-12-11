@@ -105,6 +105,7 @@ const PRELUDE: &str = r#"
   (import "http_handler" "write_body" (func $write_body (param i32 i32 i32)))
   (import "http_handler" "get_status_code" (func $get_status_code (result i32)))
   (import "http_handler" "set_status_code" (func $set_status_code (param i32)))
+  (import "http_handler" "log" (func $log (param i32 i32 i32)))
   (import "http_handler" "enable_features" (func $enable_features (param i32) (result i32)))
   (memory (export "memory") 2)
 "#;
@@ -652,4 +653,43 @@ async fn http_wasm_overview_shows_the_plugin_name_and_never_its_config() {
         !body.contains(".wasm"),
         "the module's path is the operator's: {body}"
     );
+}
+
+#[tokio::test]
+async fn http_wasm_handle_response_runs_with_is_error_when_the_upstream_fails() {
+    // The guest logs when `handle_response` is told the request failed. The upstream refuses the
+    // connection, so no response head ever reaches the plugin.
+    let wat = guest(
+        r#"(data (i32.const 0) "handle_response saw is_error=1")"#,
+        r#"(func (export "handle_request") (result i64) (i64.const 1))
+           (func (export "handle_response") (param i32 i32)
+             (if (i32.eq (local.get 1) (i32.const 1))
+               (then (call $log (i32.const 1) (i32.const 0) (i32.const 30)))))"#,
+    );
+    let module = module("is-error", &wat);
+    let file = plugins_file(&module, &["t1"], 50_000_000);
+    let podgate = Podgate::start_logged(&[("HTTP_WASM_PLUGINS_FILE", file.text())]).await;
+    let refused = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.local_addr().expect("addr")
+    };
+    let guarded = with_middleware(
+        app("a", &["a.test"], &[serving("r1", refused)]),
+        "demo",
+        "http_wasm",
+        json!({"plugin": "demo"}),
+    );
+    let response = podgate.push_snapshot(&snapshot(1, &[guarded])).await;
+    assert_eq!(response.status, 200, "{response:?}");
+    let failed = podgate.get("a.test", "/").await;
+    assert_eq!(failed.status, 502, "{failed:?}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !podgate.log().contains("handle_response saw is_error=1") {
+        assert!(
+            Instant::now() < deadline,
+            "handle_response never ran with is_error = 1:\n{}",
+            podgate.log()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
