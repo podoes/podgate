@@ -72,7 +72,7 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_
 tower-http = { version = "0.7.1", features = ["request-id", "timeout", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
-wasmtime = { version = "50.0.4", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "51.0.1", default-features = false, features = ["cranelift", "runtime", "std"] }
 zentinel-modsec = "0.18.0"
 x509-parser = { version = "0.18.1", default-features = false }
 httparse = "1.10.1"
