@@ -146,8 +146,11 @@ mod test {
     fn root() -> Vec<u8> {
         let mut params = CertificateParams::new(Vec::<String>::new()).expect("params");
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let issuer =
-            CertifiedIssuer::self_signed(params, KeyPair::generate().expect("key")).expect("ca");
+        let issuer = CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key"),
+        )
+        .expect("ca");
         issuer.der().as_ref().to_vec()
     }
 

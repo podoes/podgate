@@ -69,15 +69,18 @@ impl Pki {
             rcgen::KeyUsagePurpose::KeyCertSign,
             rcgen::KeyUsagePurpose::CrlSign,
         ];
-        let issuer = CertifiedIssuer::self_signed(params, KeyPair::generate().expect("CA key"))
-            .expect("self-signed CA");
+        let issuer = CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
+        )
+        .expect("self-signed CA");
         let root = issuer.der().as_ref().to_vec();
         Self { issuer, root }
     }
 
     /// A certificate for `id`, valid for `valid_secs` from now.
     fn issue(&self, id: &str, hint: &str, serial: u64, valid_secs: i64) -> Issued {
-        let key = KeyPair::generate().expect("leaf key");
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("leaf key");
         let mut params = CertificateParams::new(Vec::<String>::new()).expect("params");
         params.subject_alt_names = vec![SanType::URI(Ia5String::try_from(id).expect("uri"))];
         params.serial_number = Some(SerialNumber::from(serial));

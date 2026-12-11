@@ -56,14 +56,14 @@ impl Pki {
         ca_params
             .distinguished_name
             .push(DnType::CommonName, "podgate test acme server ca");
-        let ca_key = KeyPair::generate().expect("ca key");
+        let ca_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("ca key");
         let ca = ca_params.self_signed(&ca_key).expect("ca cert");
         let mut server_params = CertificateParams::new(Vec::<String>::new()).expect("params");
         server_params.subject_alt_names = vec![
             SanType::DnsName("localhost".try_into().expect("dns name")),
             SanType::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST)),
         ];
-        let server_key = KeyPair::generate().expect("server key");
+        let server_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("server key");
         let issuer = Issuer::new(ca_params, ca_key);
         let server = server_params
             .signed_by(&server_key, &issuer)

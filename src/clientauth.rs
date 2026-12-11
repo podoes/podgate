@@ -522,9 +522,12 @@ fn test_ca(name: &str) -> (String, Vec<CertificateDer<'static>>) {
     let mut params = CertificateParams::new(Vec::<String>::new()).expect("params");
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     params.distinguished_name.push(DnType::CommonName, name);
-    let issuer =
-        CertifiedIssuer::self_signed(params, KeyPair::generate().expect("key")).expect("CA");
-    let key = KeyPair::generate().expect("client key");
+    let issuer = CertifiedIssuer::self_signed(
+        params,
+        KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key"),
+    )
+    .expect("CA");
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("client key");
     let leaf = CertificateParams::new(Vec::<String>::new())
         .expect("params")
         .signed_by(&key, &issuer)

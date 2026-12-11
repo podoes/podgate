@@ -117,8 +117,11 @@ impl Pki {
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         params.distinguished_name = name(label);
         params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        let issuer = CertifiedIssuer::self_signed(params, KeyPair::generate().expect("CA key"))
-            .expect("self-signed CA");
+        let issuer = CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
+        )
+        .expect("self-signed CA");
         Self {
             der: issuer.der().clone(),
             pem: issuer.pem(),
@@ -132,7 +135,7 @@ impl Pki {
 
     /// A leaf for `host` that names `responder` as its OCSP responder when `extras` says so.
     fn leaf(&self, host: &str, extras: Extras, responder: &str) -> Leaf {
-        let key = KeyPair::generate().expect("leaf key");
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("leaf key");
         let mut params = CertificateParams::new(vec![host.to_owned()]).expect("leaf params");
         params.distinguished_name = name(host);
         if extras == Extras::MustStaple {
@@ -162,7 +165,7 @@ impl Pki {
 
     /// A responder certificate issued by this CA, with `id-kp-OCSPSigning` when `signing`.
     fn delegated(&self, signing: bool) -> Delegated {
-        let key = KeyPair::generate().expect("responder key");
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("responder key");
         let mut params = CertificateParams::new(Vec::<String>::new()).expect("responder params");
         params.distinguished_name = name("delegated responder");
         if signing {
@@ -399,7 +402,7 @@ fn ocsp_rejects_bad_signature() {
     assert!(check(&leaf, &pki, &unsigned, now).is_err());
 
     // Signed by a key that is not the issuer's while naming the issuer as the signer.
-    let intruder = KeyPair::generate().expect("key");
+    let intruder = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
     let forged = Answer::good(&leaf, &pki, now).sign(&intruder);
     assert_eq!(check(&leaf, &pki, &forged, now), Err(Reason::BadSignature));
 

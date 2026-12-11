@@ -41,6 +41,14 @@ fn client_config(cert: &TestCert, client: Client) -> Arc<ClientConfig> {
             group.name() != HYBRID && group.name() != NamedGroup::secp256r1MLKEM768
         });
     }
+    // The server follows the client's order, so the test client states its own instead of taking
+    // rustls' default, which put P-384 ahead of X25519 in 0.23.48.
+    provider.kx_groups.sort_by_key(|group| match group.name() {
+        HYBRID => 0,
+        NamedGroup::X25519 => 1,
+        NamedGroup::secp256r1 => 2,
+        _ => 3,
+    });
     let versions: &[&_] = match client {
         Client::Tls12Only => &[&rustls::version::TLS12],
         Client::Hybrid | Client::Classical => &[&rustls::version::TLS12, &rustls::version::TLS13],

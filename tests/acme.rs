@@ -423,7 +423,9 @@ async fn acme_ari_renewal() {
         setup.acme_app("a", &["a.test"]),
         setup.acme_app("b", &["b.test"]),
     ]);
-    let account_key = KeyPair::generate().expect("account key").serialize_pem();
+    let account_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+        .expect("account key")
+        .serialize_pem();
     plane.account_key_pem = Some(account_key.clone());
     plane.auto_store = false;
     plane.push().await;

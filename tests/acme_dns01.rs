@@ -577,7 +577,9 @@ async fn wildcard_with_a_supplied_certificate_needs_no_dns01() {
 async fn dns01_wildcard_renews_by_ari() {
     let setup = setup(false).await;
     let mut plane = setup.plane(vec![setup.dns_app("a", &["wild.test", "*.wild.test"])]);
-    let account_key = KeyPair::generate().expect("account key").serialize_pem();
+    let account_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+        .expect("account key")
+        .serialize_pem();
     plane.account_key_pem = Some(account_key.clone());
     plane.auto_store = false;
     plane.push().await;
@@ -649,7 +651,9 @@ async fn revoke(ca_file: &Path, directory: &str, account_key_pem: &str, cert_pem
 async fn dns01_no_secrets_in_events_or_logs() {
     let setup = setup(true).await;
     let mut plane = setup.plane(vec![setup.dns_app("a", &["wild.test", "*.wild.test"])]);
-    let account_key = KeyPair::generate().expect("account key").serialize_pem();
+    let account_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+        .expect("account key")
+        .serialize_pem();
     plane.account_key_pem = Some(account_key.clone());
     plane.push().await;
     let issued = plane.wait_for("certificate_issued").await;

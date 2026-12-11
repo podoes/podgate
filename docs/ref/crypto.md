@@ -16,6 +16,8 @@ An unknown value stops startup. So does a mode the build cannot enforce. The hyb
 
 What it protects: the handshakes podgate takes part in, as the server (HTTPS entry points, HTTP/3, terminating TCP routers) and as the client (HTTPS upstreams, the OTLP, rate limit store and SPIFFE connections). It does not protect plain HTTP, h2c or TLS passthrough, where the endpoints negotiate. **Certificates and their signatures stay classical** (ACME, internal CA, mTLS, SPIFFE): a recorded session stays confidential, but a future attacker could forge a classical signature in a new session. Post-quantum certificate signatures are a separate piece of work.
 
+Where podgate is the client (HTTPS upstreams, OTLP, rate limit stores, SPIFFE), the conventional groups go out in podgate's own order, X25519, P-256, P-384, whatever the rustls default is (rustls 0.23.48 moved P-384 ahead of X25519 in its own list). As the server podgate takes the client's order, as rustls does by default, so a client that puts P-384 first gets P-384. Key pairs podgate generates (ACME account keys, TLS-ALPN-01 challenge certificates, the internal CA) name their algorithm, ECDSA P-256, and do not follow the `rcgen` default, which changed to P-384 in 0.14.12.
+
 The `provider` and `federation` programs use the aws-lc-rs provider's defaults, which put the hybrid group first (`prefer`). They have no `TLS_PQ_MODE`.
 
 ## What an operator sees

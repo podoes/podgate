@@ -80,15 +80,18 @@ impl Ca {
         let mut params = CertificateParams::new(Vec::<String>::new()).expect("CA params");
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        let issuer = CertifiedIssuer::self_signed(params, KeyPair::generate().expect("CA key"))
-            .expect("self-signed CA");
+        let issuer = CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
+        )
+        .expect("self-signed CA");
         let pem = issuer.pem();
         Self { issuer, pem }
     }
 
     /// An acceptor for 127.0.0.1 that offers `alpn`.
     fn acceptor(&self, alpn: &[&[u8]]) -> TlsAcceptor {
-        let key = KeyPair::generate().expect("leaf key");
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("leaf key");
         let params = CertificateParams::new(vec!["127.0.0.1".to_owned()]).expect("leaf params");
         let cert = params.signed_by(&key, &self.issuer).expect("sign leaf");
         let key = PrivateKeyDer::try_from(key.serialize_der()).expect("key");

@@ -761,7 +761,7 @@ impl Ca {
         ];
         let issuer = rcgen::CertifiedIssuer::self_signed(
             params,
-            rcgen::KeyPair::generate().expect("CA key"),
+            rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
         )
         .expect("self-signed CA");
         let pem = issuer.pem();
@@ -770,7 +770,7 @@ impl Ca {
 
     /// An acceptor presenting a certificate for 127.0.0.1 issued by this CA.
     fn acceptor(&self) -> TlsAcceptor {
-        let key = rcgen::KeyPair::generate().expect("leaf key");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("leaf key");
         let params =
             rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()]).expect("leaf params");
         let cert = params.signed_by(&key, &self.issuer).expect("sign leaf");

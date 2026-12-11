@@ -51,7 +51,11 @@ pingora = { version = "0.9", features = ["proxy", "lb", "rustls"] }
 pingora-ketama = "0.9"
 podgate-model = { version = "0.3.0", path = "crates/podgate-model", features = ["schema"] }
 prost = "0.14"
-rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
+# Held at 0.14.10: 0.14.12 made `KeyPair::generate()` P-384, and the podkit contract test builds the
+# account key it sends with that default; podgate's ACME client only takes P-256 ("invalid key bytes").
+# podgate itself names P-256 everywhere, so this only guards `tests/podkit_contract.rs`, which must not
+# change. Release the hold by giving that helper an explicit P-256 key.
+rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.13.2"
 rustix = { version = "1.1.6", features = ["fs", "net", "process"] }
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }

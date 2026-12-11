@@ -142,7 +142,7 @@ impl Signer {
         let not_after = (now + i64::from(days) * 86_400).min(self.not_after);
         params.not_before = date_time(not_before)?;
         params.not_after = date_time(not_after)?;
-        let key = KeyPair::generate()?;
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
         let cert = params.signed_by(&key, &self.issuer)?;
         Ok(Leaf {
             chain_pem: format!("{}{}", cert.pem(), self.cert_pem),

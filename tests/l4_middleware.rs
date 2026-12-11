@@ -726,14 +726,17 @@ impl Ca {
             .distinguished_name
             .push(rcgen::DnType::CommonName, name);
         params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        let issuer = CertifiedIssuer::self_signed(params, KeyPair::generate().expect("CA key"))
-            .expect("self-signed CA");
+        let issuer = CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
+        )
+        .expect("self-signed CA");
         let pem = issuer.pem();
         Self { issuer, pem }
     }
 
     fn issue(&self, names: &[&str]) -> Leaf {
-        let key = KeyPair::generate().expect("leaf key");
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("leaf key");
         let params = CertificateParams::new(
             names
                 .iter()

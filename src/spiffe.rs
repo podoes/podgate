@@ -782,9 +782,12 @@ mod test {
     fn issue(id: &str, days: i64) -> Issued {
         let mut ca = CertificateParams::new(Vec::<String>::new()).expect("params");
         ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let issuer =
-            CertifiedIssuer::self_signed(ca, KeyPair::generate().expect("key")).expect("ca");
-        let key = KeyPair::generate().expect("leaf key");
+        let issuer = CertifiedIssuer::self_signed(
+            ca,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key"),
+        )
+        .expect("ca");
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("leaf key");
         let mut params = CertificateParams::new(Vec::<String>::new()).expect("params");
         params.subject_alt_names = vec![SanType::URI(id.try_into().expect("uri"))];
         let now = time::OffsetDateTime::now_utc();
@@ -884,7 +887,9 @@ mod test {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert!(!shown.contains(&key) && !shown.contains("key"), "{shown}");
-        let pem = KeyPair::generate().expect("key").serialize_pem();
+        let pem = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+            .expect("key")
+            .serialize_pem();
         assert!(rustls::pki_types::PrivateKeyDer::from_pem_slice(pem.as_bytes()).is_ok());
     }
 

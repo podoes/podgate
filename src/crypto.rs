@@ -95,7 +95,7 @@ fn build(mode: PqMode) -> Result<(CryptoProvider, bool), ConfigError> {
     let hybrid = provider.kx_groups.iter().any(|group| is_hybrid(*group));
     match mode {
         PqMode::Off => provider.kx_groups.retain(|group| !is_post_quantum(*group)),
-        PqMode::Prefer if hybrid => provider.kx_groups.sort_by_key(|group| !is_hybrid(*group)),
+        PqMode::Prefer if hybrid => {}
         PqMode::Prefer if cfg!(feature = "fips") => {
             tracing::warn!(
                 "TLS_PQ_MODE=prefer: X25519MLKEM768 is not FIPS-approved by this rustls, so \
@@ -125,7 +125,22 @@ fn build(mode: PqMode) -> Result<(CryptoProvider, bool), ConfigError> {
             "built with the fips feature, but the crypto provider is not in FIPS mode",
         ));
     }
+    // The order is ours, not rustls' default (0.23.48 put P-384 ahead of X25519): it is the order
+    // of the groups podgate offers as a client.
+    provider.kx_groups.sort_by_key(|group| rank(group.name()));
     Ok((provider, hybrid))
+}
+
+/// Where a key exchange group goes in the server's preference: the hybrid group first, then
+/// X25519, P-256, P-384, and anything else last.
+fn rank(group: NamedGroup) -> u8 {
+    match group {
+        NamedGroup::X25519MLKEM768 => 0,
+        NamedGroup::X25519 => 1,
+        NamedGroup::secp256r1 => 2,
+        NamedGroup::secp384r1 => 3,
+        _ => 4,
+    }
 }
 
 fn group_names(provider: &CryptoProvider) -> Vec<NamedGroup> {
@@ -349,6 +364,39 @@ mod test {
             "a conventional fallback follows: {prefer:?}"
         );
         assert_eq!(names(PqMode::Require), [hybrid]);
+    }
+
+    #[test]
+    fn conventional_groups_keep_podgates_order_whatever_rustls_defaults_to() {
+        // rustls 0.23.48 put P-384 ahead of X25519 in its own list; ours does not follow it.
+        let conventional = |mode| -> Vec<NamedGroup> {
+            let provider = build(mode).expect("builds").0;
+            provider
+                .kx_groups
+                .iter()
+                .filter(|group| !is_post_quantum(**group))
+                .map(|group| group.name())
+                .collect()
+        };
+        let expected = [
+            NamedGroup::X25519,
+            NamedGroup::secp256r1,
+            NamedGroup::secp384r1,
+        ];
+        let fips = cfg!(feature = "fips");
+        for mode in [PqMode::Off, PqMode::Prefer] {
+            let found = conventional(mode);
+            let wanted: Vec<_> = expected
+                .iter()
+                .copied()
+                .filter(|group| found.contains(group))
+                .collect();
+            assert_eq!(found, wanted, "{mode:?}");
+            assert!(
+                fips || found.first() == Some(&NamedGroup::X25519),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]

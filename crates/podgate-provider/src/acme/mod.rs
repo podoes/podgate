@@ -323,7 +323,7 @@ fn account_key(
         return Ok(None);
     }
     let key = Secret::new(
-        rcgen::KeyPair::generate()
+        rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
             .map_err(|_| StoreError::Corrupt {
                 path: "account.key".into(),
                 reason: "cannot generate an account key".into(),

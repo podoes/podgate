@@ -155,7 +155,7 @@ impl FakeApi {
         let mut params = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()])
             .expect("certificate parameters");
         params.is_ca = rcgen::IsCa::NoCa;
-        let key = rcgen::KeyPair::generate().expect("key pair");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key pair");
         let cert = params.self_signed(&key).expect("self-signed certificate");
         let chain = vec![cert.der().clone()];
         let private =

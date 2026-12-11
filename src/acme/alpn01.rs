@@ -130,7 +130,7 @@ pub(crate) fn challenge_certificate(
     params
         .custom_extensions
         .push(CustomExtension::new_acme_identifier(&digest));
-    let key = KeyPair::generate()?;
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
     let certificate = params.self_signed(&key)?;
     Ok((
         certificate.der().clone(),
@@ -251,6 +251,19 @@ mod test {
             .map(ToString::to_string)
             .collect();
         assert_eq!(names, ["DNSName(a.test)"], "the host is the only name");
+    }
+
+    #[test]
+    fn the_challenge_certificate_is_signed_with_ecdsa_p256_whatever_rcgen_defaults_to() {
+        use x509_cert::der::Decode as _;
+        // rcgen 0.14.12 changed `KeyPair::generate` from P-256 to P-384.
+        let (cert, _key) = challenge_certificate("a.test", "token.thumbprint").expect("builds");
+        let parsed = x509_cert::Certificate::from_der(cert.as_ref()).expect("a certificate");
+        assert_eq!(
+            parsed.signature_algorithm.oid.to_string(),
+            "1.2.840.10045.4.3.2",
+            "ecdsa-with-SHA256"
+        );
     }
 
     #[test]

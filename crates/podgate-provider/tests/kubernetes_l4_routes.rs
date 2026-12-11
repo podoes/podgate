@@ -1269,7 +1269,7 @@ async fn translated_l4_routes_validate() {
     let (term_upstream, _term_task) = echo("tls-pong:").await;
     let (dns, _dns_task) = udp_echo().await;
 
-    let key = rcgen::KeyPair::generate().expect("key pair");
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key pair");
     let params = rcgen::CertificateParams::new(vec!["app.acme.test".to_owned()]).expect("params");
     let cert = params.self_signed(&key).expect("certificate");
 

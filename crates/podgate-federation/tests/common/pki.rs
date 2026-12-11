@@ -19,9 +19,11 @@ impl Pki {
             rcgen::KeyUsagePurpose::KeyCertSign,
             rcgen::KeyUsagePurpose::CrlSign,
         ];
-        let issuer =
-            rcgen::CertifiedIssuer::self_signed(params, rcgen::KeyPair::generate().expect("key"))
-                .expect("self-signed CA");
+        let issuer = rcgen::CertifiedIssuer::self_signed(
+            params,
+            rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key"),
+        )
+        .expect("self-signed CA");
         let ca_pem = issuer.pem();
         Self { issuer, ca_pem }
     }
@@ -45,7 +47,7 @@ impl Pki {
     }
 
     fn leaf(&self, names: Vec<String>, cn: &str) -> (String, String) {
-        let key = rcgen::KeyPair::generate().expect("key");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
         let mut params = rcgen::CertificateParams::new(names).expect("params");
         params
             .distinguished_name
@@ -82,7 +84,7 @@ impl Pki {
 impl Pki {
     /// A client certificate that expired years ago.
     pub fn expired_client_files(&self, dir: &Path, name: &str) -> (PathBuf, PathBuf) {
-        let key = rcgen::KeyPair::generate().expect("key");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
         params.not_before = rcgen::date_time_ymd(2020, 1, 1);
         params.not_after = rcgen::date_time_ymd(2021, 1, 1);

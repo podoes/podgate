@@ -715,7 +715,7 @@ impl Pki {
         ];
         let issuer = rcgen::CertifiedIssuer::self_signed(
             params,
-            rcgen::KeyPair::generate().expect("CA key"),
+            rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
         )
         .expect("CA");
         Self { issuer }
@@ -723,7 +723,7 @@ impl Pki {
 
     /// A certificate for `names` signed by this CA: its PEM and its key's PEM.
     fn issue(&self, names: &[&str]) -> (String, String) {
-        let key = rcgen::KeyPair::generate().expect("key");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
         let params = rcgen::CertificateParams::new(
             names
                 .iter()

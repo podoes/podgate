@@ -162,7 +162,7 @@ pub fn init(options: &InitOptions) -> Result<Initialized, CaError> {
     }
     refuse_root_key_in(&options.root_key_out, store.dir())?;
 
-    let root_key = KeyPair::generate()?;
+    let root_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
     let root_key_pem = Secret::new(root_key.serialize_pem());
     let mut root_name = DistinguishedName::new();
     root_name.push(DnType::OrganizationName, ORGANIZATION);
@@ -176,7 +176,7 @@ pub fn init(options: &InitOptions) -> Result<Initialized, CaError> {
     let root_params = ca_params(root_name, 1, options.now, options.root_days)?;
     let root = rcgen::CertifiedIssuer::self_signed(root_params, root_key)?;
 
-    let intermediate_key = KeyPair::generate()?;
+    let intermediate_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
     let mut params = ca_params(
         intermediate_name(&format!(
             "podgate internal intermediate {}",
@@ -296,7 +296,7 @@ pub fn rotate(options: &RotateOptions) -> Result<Initialized, CaError> {
         ca_params(distinguished_name(&root), 1, options.now, ROOT_DAYS)?,
         root_key,
     );
-    let key = KeyPair::generate()?;
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
     let mut params = ca_params(
         intermediate_name(&format!(
             "podgate internal intermediate {}",

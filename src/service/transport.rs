@@ -865,9 +865,12 @@ mod test {
     fn pems(serial: u64) -> Pems {
         let mut params = CertificateParams::new(Vec::<String>::new()).expect("params");
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let issuer =
-            CertifiedIssuer::self_signed(params, KeyPair::generate().expect("key")).expect("ca");
-        let key = KeyPair::generate().expect("client key");
+        let issuer = CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key"),
+        )
+        .expect("ca");
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("client key");
         let mut leaf = CertificateParams::new(vec!["client".to_owned()]).expect("params");
         leaf.serial_number = Some(serial.into());
         let leaf = leaf.signed_by(&key, &issuer).expect("leaf");

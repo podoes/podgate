@@ -64,7 +64,7 @@ impl Pki {
         ];
         let issuer = rcgen::CertifiedIssuer::self_signed(
             params,
-            rcgen::KeyPair::generate().expect("CA key"),
+            rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
         )
         .expect("self-signed CA");
         let ca_pem = issuer.pem();
@@ -74,7 +74,7 @@ impl Pki {
     /// A server configuration for `127.0.0.1`; with `require_client_cert` it demands a client
     /// certificate of this CA.
     pub fn server_config(&self, require_client_cert: bool) -> Arc<rustls::ServerConfig> {
-        let key = rcgen::KeyPair::generate().expect("server key");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("server key");
         let params =
             rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()]).expect("server params");
         let cert = params.signed_by(&key, &self.issuer).expect("sign server");
@@ -106,7 +106,7 @@ impl Pki {
 
     /// Writes a client certificate and key of this CA into `dir` and returns their paths.
     pub fn client_files(&self, dir: &Path, name: &str) -> (PathBuf, PathBuf) {
-        let key = rcgen::KeyPair::generate().expect("client key");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("client key");
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
         params
             .distinguished_name

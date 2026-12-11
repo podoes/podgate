@@ -918,7 +918,7 @@ impl TestCa {
         ];
         let issuer = rcgen::CertifiedIssuer::self_signed(
             params,
-            rcgen::KeyPair::generate().expect("CA key"),
+            rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("CA key"),
         )
         .expect("self-signed CA");
         let pem = issuer.pem();
@@ -937,7 +937,7 @@ impl TestCa {
     /// A client certificate signed by this CA whose parameters (names, alternative names,
     /// serial, validity) `edit` fills in.
     pub fn client_with(&self, edit: impl FnOnce(&mut rcgen::CertificateParams)) -> TestClient {
-        let key = rcgen::KeyPair::generate().expect("client key");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("client key");
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
         edit(&mut params);
         let cert = params
