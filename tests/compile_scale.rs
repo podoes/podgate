@@ -103,10 +103,17 @@ async fn compile_scale_ten_thousand_apps() {
         .ok()
         .and_then(|text| text.parse().ok())
         .unwrap_or(PUSHES);
+    // `COMPILE_SCALE_PAUSE_MS` waits between pushes: a slowdown that follows the push count stays, one
+    // that follows sustained load (the CPU clock) goes.
+    let pause = std::env::var("COMPILE_SCALE_PAUSE_MS")
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .map_or(Duration::ZERO, Duration::from_millis);
     let mut times: Vec<Duration> = Vec::with_capacity(pushes);
     for k in 0..pushes {
         ports[k * 487 % APPS] = base.wrapping_add(1 + u16::try_from(k).expect("small"));
         let pushed = snapshot_of(2 + u64::try_from(k).expect("small"), &ports);
+        tokio::time::sleep(pause).await;
         let cpu = cpu_ticks(podgate.pid());
         let started = Instant::now();
         let response = podgate.push_snapshot(&pushed).await;
