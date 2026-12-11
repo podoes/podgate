@@ -51,6 +51,32 @@ What each one counts:
 
 Only status classes that were seen have a sample, and a router or service that has seen no request has no series line at all, as in a client library that creates label children on first use. Histograms are always complete: every finite bucket, `+Inf`, `_sum` and `_count`.
 
+## Dashboard and alerts
+
+`deploy/grafana/podgate.json` is a Grafana 10 dashboard (import it and pick the Prometheus that scrapes `/metrics` for `DS_PROMETHEUS`), and `deploy/prometheus/alerts.yml` holds the rules to load with `rule_files`. The `app` variable of the dashboard is `label_values(podgate_router_requests_total, app)` and filters the latency and status panels; the others are across the node.
+
+|Panel|Series|
+|---|---|
+|Requests per second by entry point|`podgate_entry_point_requests_total`|
+|5xx ratio per app, requests by app and class|`podgate_router_requests_total`|
+|Router latency p50 and p99|`podgate_router_request_duration_seconds_bucket`|
+|Open requests|`podgate_entry_point_open_connections`|
+|Servers down|`podgate_service_server_up`|
+|Certificate days left, soonest expiry|`podgate_tls_cert_not_after_seconds`|
+|Snapshot version, refusals|`podgate_snapshot_version`, `podgate_snapshot_rejected_total`|
+|Upstream refusals|`podgate_upstream_refused_total`|
+|AI tokens|`podgate_ai_tokens_total`|
+|WAF blocked and detected|`podgate_waf_blocked_total`, `podgate_waf_detected_total`|
+
+|Alert|Fires when|
+|---|---|
+|`PodgateCertificateExpiring`|A certificate has under 14 days left for an hour.|
+|`PodgateSnapshotRejected`|A snapshot was refused in the last 10 minutes.|
+|`PodgateHigh5xx`|More than 5% of an app's requests end in a 5xx for 10 minutes.|
+|`PodgateServerDown`|A server has been down for 5 minutes.|
+
+`tests/dashboards.rs` fails when either file names a metric that no string literal under `src/` renders, so a renamed series cannot leave a panel or an alert without data.
+
 ## Histogram buckets
 
 Fixed for every series, in seconds: `0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 2.5 5 7.5 10` and `+Inf`. A snapshot cannot change them, so a series costs the same whatever its tenant does. `_sum` is exact to the microsecond.

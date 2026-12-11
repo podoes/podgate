@@ -23,6 +23,7 @@ mod catalog;
 mod client_ip;
 mod conflict;
 mod dashboard;
+mod dashboards;
 mod dns_resolve;
 mod dns_srv;
 mod entry_points;

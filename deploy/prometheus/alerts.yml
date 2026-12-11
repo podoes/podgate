@@ -1,0 +1,42 @@
+# Prometheus alerting rules for podgate. Load them with `rule_files:` in prometheus.yml.
+# Every metric name here is checked against the source by `tests/dashboards.rs`.
+# Reference: docs/ref/metrics.md.
+groups:
+  - name: podgate
+    rules:
+      - alert: PodgateCertificateExpiring
+        expr: (podgate_tls_cert_not_after_seconds - time()) / 86400 < 14
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The certificate for {{ $labels.host }} expires in under 14 days"
+          description: "podgate renews certificates it manages itself; an expiring one means the renewal is failing or the certificate was supplied by hand."
+
+      - alert: PodgateSnapshotRejected
+        expr: increase(podgate_snapshot_rejected_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "podgate refused a snapshot ({{ $labels.code }})"
+          description: "The daemon keeps serving the previous snapshot. The code names the reason; the 422 body the provider got lists the conflicts."
+
+      - alert: PodgateHigh5xx
+        expr: |
+          sum by (app)(rate(podgate_router_requests_total{code_class="5xx"}[5m]))
+            / sum by (app)(rate(podgate_router_requests_total[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of the requests of app {{ $labels.app }} end in a 5xx"
+          description: "Sustained for ten minutes. Check the servers of the app and its upstream refusals."
+
+      - alert: PodgateServerDown
+        expr: podgate_service_server_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server {{ $labels.server }} of {{ $labels.app }}/{{ $labels.service }} is down"
+          description: "A health check marked it down or it was ejected; podgate sends it no requests."
