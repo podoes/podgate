@@ -325,6 +325,10 @@ pub enum AppError {
     /// capacity refusal: the deploy declared a body the tenant cannot pay for.
     #[error("request inspection unavailable")]
     WafOverBudget,
+    /// An `ai_gateway` found no model to send: the request names none and the stage sets none, or
+    /// it names one the stage does not allow: `400`.
+    #[error("model not allowed")]
+    AiModelRefused,
     /// Anything unexpected: `500`. The cause is logged, never sent to the client.
     #[error("internal error")]
     Internal(#[from] anyhow::Error),
@@ -335,7 +339,9 @@ impl AppError {
     #[must_use]
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::BadRequest(_) | Self::OidcBadCallback { .. } => StatusCode::BAD_REQUEST,
+            Self::BadRequest(_) | Self::OidcBadCallback { .. } | Self::AiModelRefused => {
+                StatusCode::BAD_REQUEST
+            }
             Self::Misdirected | Self::TlsPolicy => StatusCode::MISDIRECTED_REQUEST,
             Self::ClientCertRequired
             | Self::JwtForbidden { .. }
@@ -487,6 +493,7 @@ impl AppError {
     pub fn log_reason(&self) -> &'static str {
         match self {
             Self::BadRequest(_) => "bad_request",
+            Self::AiModelRefused => "ai_model_refused",
             Self::Misdirected => "misdirected",
             Self::TlsPolicy => "tls_policy",
             Self::ClientCertRequired => "client_cert_required",

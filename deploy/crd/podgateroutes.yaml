@@ -40,6 +40,27 @@ spec:
                     - type
                     - prefix
                   - properties:
+                      azure:
+                        required:
+                        - deployment
+                        - api_version
+                      provider:
+                        enum:
+                        - openai
+                        - azure_openai
+                        - anthropic
+                        - gemini
+                        - mistral
+                        - bedrock
+                        - ollama
+                        - openai_compatible
+                      type:
+                        enum:
+                        - ai_gateway
+                    required:
+                    - type
+                    - provider
+                  - properties:
                       limits:
                         items:
                           properties:
@@ -685,6 +706,9 @@ spec:
                       items:
                         type: string
                       type: array
+                    allow_model_override:
+                      description: Lets the client name the model, within `allowed_models`. Default `false`.
+                      type: boolean
                     allow_origins:
                       description: |-
                         Origins allowed to call from a browser: exact `scheme://host[:port]`, or `*` for any.
@@ -701,6 +725,11 @@ spec:
                       items:
                         type: string
                       nullable: true
+                      type: array
+                    allowed_models:
+                      description: The models a client may name. Empty allows any. Needs `allow_model_override`.
+                      items:
+                        type: string
                       type: array
                     allowed_origins:
                       description: |-
@@ -740,6 +769,20 @@ spec:
                     average:
                       minimum: 0
                       type: integer
+                    azure:
+                      description: The deployment and API version. Required for `azure_openai`, refused otherwise.
+                      nullable: true
+                      properties:
+                        api_version:
+                          description: The `api-version` query parameter, like `2024-10-21`.
+                          type: string
+                        deployment:
+                          description: The deployment name, in the path.
+                          type: string
+                      required:
+                      - deployment
+                      - api_version
+                      type: object
                     base_dn:
                       description: The entry the users are under.
                       type: string
@@ -861,6 +904,12 @@ spec:
                           nullable: true
                           type: integer
                       type: object
+                    credential:
+                      description: |-
+                        A name of `AI_CREDENTIALS_FILE` that lists this app's tenant. Required for every provider
+                        but `ollama`, which takes none.
+                      nullable: true
+                      type: string
                     default_ttl_secs:
                       description: 'Freshness for a response that names none; absent: only explicit freshness is stored.'
                       minimum: 0
@@ -1226,6 +1275,10 @@ spec:
                       type: integer
                     mode:
                       x-kubernetes-preserve-unknown-fields: true
+                    model:
+                      description: The model every request asks for, unless the client may choose.
+                      nullable: true
+                      type: string
                     name:
                       description: Unique among the objects of this kind in the app.
                       minLength: 1
@@ -1322,6 +1375,18 @@ spec:
                       - resource
                       - authorization_servers
                       type: object
+                    provider:
+                      description: The provider the router speaks to.
+                      enum:
+                      - openai
+                      - azure_openai
+                      - anthropic
+                      - gemini
+                      - mistral
+                      - bedrock
+                      - ollama
+                      - openai_compatible
+                      type: string
                     qop:
                       description: Only `auth` is accepted; `auth-int` needs the body and is refused.
                       nullable: true
@@ -1809,6 +1874,7 @@ spec:
                       description: The kind; it decides which of the other fields apply.
                       enum:
                       - add_prefix
+                      - ai_gateway
                       - ai_token_limit
                       - api_key
                       - basic_auth

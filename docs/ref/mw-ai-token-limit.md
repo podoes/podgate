@@ -90,6 +90,10 @@ A failure to charge after the answer (the response is already served) counts in 
 - **The answer.** The guard holds the raw answer. Before it judges, every stage of the chain is shown the complete raw answer through a hook that cannot refuse (`Kind::response_held_seen`), and `ai_token_limit` counts it there. A held answer is therefore charged from its complete body whatever the verdict is: allowed, blocked, the guard unavailable, an answer over `max_response_bytes` (charged the estimate of what the model had sent) or an upstream that died mid-answer. A client that keeps provoking answers the guard blocks cannot use the model without its budget going down. The order of the two stages does not change what is charged, and an answer that is released afterwards is not charged twice.
 - A guarded route loses streaming latency: the answer reaches the client in one burst once the guard allows it. `ai_token_limit` itself never asks for a held response.
 
+## Together with `ai_gateway`
+
+Put `ai_token_limit` before an `ai_gateway` in the chain (the other order is refused at compile): the token limit hands its rewritten body on and the gateway edits it. The token limit also gives the gateway's trace span the tokens the provider reported and the model that answered (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.response.model`); see `docs/ref/mw-ai-gateway.md`.
+
 ## Who sets what
 
 The tenant names a store and sets `limits`, `source`, `on_store_error`, `store_timeout_ms` and `max_prompt_bytes`. The store's address, credentials, TLS and the tenants that may use it are the operator's (`RATE_LIMIT_STORES_FILE`); nothing in a snapshot can carry an address. A snapshot that names a store that does not exist, or one the app's tenant is not listed for, is refused with `invalid_middleware` and the same message in both cases. The keys are those of `quota` (`podgate:q:<tenant>:<app>:<middleware>:<fingerprint>:<window id>:<source>`), under the tenant's own prefix; the source is hashed, so no key, address or claim reaches the store. A changed limit applies to the counts already used.

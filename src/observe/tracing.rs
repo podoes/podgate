@@ -325,6 +325,25 @@ pub(crate) struct Outcome<'a> {
     pub(crate) revision: Option<&'a str>,
     /// The upstream server the request was sent to.
     pub(crate) server: Option<SocketAddr>,
+    /// What the AI stages noted (`gen_ai.*` span attributes).
+    pub(crate) gen_ai: Option<&'a GenAi>,
+}
+
+/// What the AI stages of a request note for its server span, in the names of the OpenTelemetry
+/// GenAI semantic conventions. The request fields are set when the request is admitted; the
+/// answer's are set when the request ends, from what the model reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenAi {
+    /// `gen_ai.system`: the provider (`openai`, `az.ai.openai`, `aws.bedrock`, ...).
+    pub system: &'static str,
+    /// `gen_ai.request.model`: the model the request asks the provider for.
+    pub request_model: Box<str>,
+    /// `gen_ai.response.model`: the model that answered.
+    pub response_model: Option<Box<str>>,
+    /// `gen_ai.usage.input_tokens`.
+    pub input_tokens: Option<u64>,
+    /// `gen_ai.usage.output_tokens`.
+    pub output_tokens: Option<u64>,
 }
 
 fn unix_nanos(wall: SystemTime, after: Duration) -> u64 {
@@ -364,6 +383,24 @@ fn server_span(active: &Active, record: &Record, outcome: &Outcome<'_>, ended: I
     }
     if let Some(peer) = record.peer {
         attributes.push(text("network.peer.address", &peer.to_string()));
+    }
+    if let Some(gen_ai) = outcome.gen_ai {
+        attributes.push(text("gen_ai.system", gen_ai.system));
+        attributes.push(text("gen_ai.request.model", &gen_ai.request_model));
+        if let Some(model) = &gen_ai.response_model {
+            attributes.push(text("gen_ai.response.model", model));
+        }
+        for (key, tokens) in [
+            ("gen_ai.usage.input_tokens", gen_ai.input_tokens),
+            ("gen_ai.usage.output_tokens", gen_ai.output_tokens),
+        ] {
+            if let Some(tokens) = tokens {
+                attributes.push((
+                    Cow::Borrowed(key),
+                    Value::Int(i64::try_from(tokens).unwrap_or(i64::MAX)),
+                ));
+            }
+        }
     }
     for (name, values) in &record.headers {
         attributes.push((
@@ -457,6 +494,11 @@ pub fn begin(tracer: &Tracer, session: &Session, ctx: &mut Ctx) {
 /// Ends the request's tracing and queues its spans. Called from `Gateway::logging`.
 pub fn finish(tracer: &Tracer, session: &Session, error: Option<&Error>, ctx: &mut Ctx) {
     let trace = std::mem::take(&mut ctx.trace);
+    let gen_ai = ctx
+        .gen_ai
+        .get_mut()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
     if trace
         .0
         .as_ref()
@@ -481,6 +523,7 @@ pub fn finish(tracer: &Tracer, session: &Session, error: Option<&Error>, ctx: &m
         service: router.map(|router| router.service()),
         revision,
         server: ctx.route.as_ref().map(|selected| selected.upstream),
+        gen_ai: gen_ai.as_ref(),
     };
     trace.finish(tracer, &outcome);
 }

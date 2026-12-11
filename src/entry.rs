@@ -285,6 +285,7 @@ pub struct CompileContext {
     plugins: crate::middleware::plugin::Plugins,
     content_classifiers: crate::middleware::content_guard::Classifiers,
     waf_rulesets: crate::middleware::waf::Rulesets,
+    ai_credentials: crate::middleware::ai_gateway::Credentials,
     portal: Arc<crate::middleware::portal::pin::Grants>,
 }
 
@@ -319,6 +320,7 @@ impl CompileContext {
             plugins: crate::middleware::plugin::Plugins::default(),
             content_classifiers: crate::middleware::content_guard::Classifiers::default(),
             waf_rulesets: crate::middleware::waf::Rulesets::default(),
+            ai_credentials: crate::middleware::ai_gateway::Credentials::default(),
             portal: Arc::default(),
         }
     }
@@ -524,6 +526,23 @@ impl CompileContext {
     #[must_use]
     pub fn waf_rulesets(&self) -> &crate::middleware::waf::Rulesets {
         &self.waf_rulesets
+    }
+
+    /// The provider keys an `ai_gateway` middleware may name (`AI_CREDENTIALS_FILE`). Only the
+    /// operator calls this; a snapshot names a key and never holds one.
+    #[must_use]
+    pub fn with_ai_credentials(
+        mut self,
+        credentials: crate::middleware::ai_gateway::Credentials,
+    ) -> Self {
+        self.ai_credentials = credentials;
+        self
+    }
+
+    /// The credentials the compiler checks `ai_gateway` middlewares against.
+    #[must_use]
+    pub fn ai_credentials(&self) -> &crate::middleware::ai_gateway::Credentials {
+        &self.ai_credentials
     }
 
     /// The apps that may declare a `portal` middleware, with the pin of each one's login

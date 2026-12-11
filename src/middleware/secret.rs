@@ -12,6 +12,11 @@ use serde::Deserialize;
 pub(crate) struct Secret(String);
 
 impl Secret {
+    /// A secret from text the operator supplied.
+    pub(crate) fn new(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
     /// The secret itself: the one call that can leak it.
     pub(crate) fn expose(&self) -> &str {
         &self.0

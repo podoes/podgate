@@ -70,6 +70,18 @@ pub(super) fn reported(usage: &Value) -> Option<Reported> {
     (1..=MAX_TOKENS).contains(&found.total()).then_some(found)
 }
 
+/// The most bytes of a model name that reach a trace span: the name is the model's own answer.
+pub(super) const MAX_MODEL_BYTES: usize = 128;
+
+/// `name` as the response model of a span: cut at [`MAX_MODEL_BYTES`] on a character boundary.
+pub(super) fn clip_model(name: &str) -> Box<str> {
+    let mut end = name.len().min(MAX_MODEL_BYTES);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    name[..end].into()
+}
+
 /// One token per four bytes of the exchange, rounded up, at least 1 and at most [`MAX_TOKENS`].
 pub(super) fn estimate(request_bytes: u64, response_bytes: u64) -> u64 {
     request_bytes

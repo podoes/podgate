@@ -179,6 +179,8 @@ pub struct Ctx {
     /// Whether the chain holds this request's response back until it ends, and the tasks held
     /// so far.
     pub(crate) held: hold::Held,
+    /// The GenAI attributes of the request, noted by the AI stages and put on its trace span.
+    pub gen_ai: std::sync::Mutex<Option<crate::observe::tracing::GenAi>>,
 }
 
 /// The reverse proxy logic: one instance per entry point, all sharing the same handles.
@@ -477,6 +479,10 @@ impl Gateway {
             body_copy: &mut ctx.body_copy,
             reason: &mut ctx.access.reason,
             waf_rules: &mut ctx.access.waf_rules,
+            gen_ai: ctx
+                .gen_ai
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
             router: router.name(),
             claims: None,
         };
@@ -550,6 +556,7 @@ impl Gateway {
             events: &self.events,
             status,
             upstream_error: error.is_some_and(|err| err.esource == ErrorSource::Upstream),
+            gen_ai: &ctx.gen_ai,
         };
         middleware::run_finished(app.stages(), router.chain(), &cx, &mut ctx.chain);
     }
@@ -646,6 +653,7 @@ impl ProxyHttp for Gateway {
             retry: retry::Progress::default(),
             tunnel: extras::State::default(),
             held: hold::Held::default(),
+            gen_ai: std::sync::Mutex::new(None),
         }
     }
 

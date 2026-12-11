@@ -48,7 +48,7 @@ use tokio::time::timeout;
 
 use self::request::Plan;
 use self::sse::Sse;
-use self::usage::{MAX_TOKENS, Reported, estimate, reported};
+use self::usage::{MAX_TOKENS, Reported, clip_model, estimate, reported};
 use super::buffering::{declared_length, expects_continue};
 use super::quota::{Keying, QuotaSource};
 use super::{
@@ -242,6 +242,28 @@ struct Active {
     /// What the answer cost, counted from the complete raw body of a held answer before any
     /// verdict ([`Kind::response_held_seen`]); the charge, whatever happened to the answer after.
     held: Option<Charge>,
+    /// The model a held answer names, read with `held`.
+    held_model: Option<Box<str>>,
+}
+
+/// Puts what the model reported on the request's span, when an `ai_gateway` started one: the
+/// tokens of the prompt and the completion, and the model that answered. An estimate is not a
+/// report, so it adds no token count.
+fn note_gen_ai(cx: &FinishCx<'_>, active: &Active, charge: Charge) {
+    let mut slot = cx
+        .gen_ai
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(gen_ai) = slot.as_mut() else {
+        return;
+    };
+    gen_ai.response_model = active.response_model();
+    if let Charge::Reported(found) = charge
+        && (found.prompt > 0 || found.completion > 0)
+    {
+        gen_ai.input_tokens = Some(found.prompt);
+        gen_ai.output_tokens = Some(found.completion);
+    }
 }
 
 /// What a request keeps of its `ai_token_limit` stage: nothing until the stage admitted it.
@@ -354,14 +376,50 @@ fn held_charge(shape: Shape, body: Option<&Bytes>, body_bytes: u64, request_byte
     )
 }
 
+/// The model a held answer names, read the way [`held_charge`] reads its usage.
+fn held_model(shape: Shape, body: Option<&Bytes>) -> Option<Box<str>> {
+    let body = body?;
+    match shape {
+        Shape::Json if len(body) <= MAX_COUNTED_BODY => serde_json::from_slice::<Whole>(body)
+            .ok()?
+            .model
+            .as_deref()
+            .map(clip_model),
+        Shape::Events => {
+            let mut events = Sse::new(false);
+            events.push(body.clone(), true);
+            events.model()
+        }
+        Shape::Json | Shape::Other => None,
+    }
+}
+
 /// The `usage` of a whole JSON answer.
 #[derive(Deserialize)]
 struct Whole {
     #[serde(default)]
     usage: Option<Value>,
+    #[serde(default)]
+    model: Option<String>,
 }
 
 impl Active {
+    /// The model the answer names, cut for a trace span.
+    fn response_model(&self) -> Option<Box<str>> {
+        if self.held.is_some() {
+            return self.held_model.clone();
+        }
+        match &self.answer {
+            Some(Answer::Json(json)) => serde_json::from_slice::<Whole>(&json.data)
+                .ok()?
+                .model
+                .as_deref()
+                .map(clip_model),
+            Some(Answer::Stream(sse)) => sse.model(),
+            Some(Answer::Blind) | None => None,
+        }
+    }
+
     /// What this request is charged, `None` when nothing is: it never reached the model, no
     /// answer came, or the model answered with an error.
     fn charge(&self) -> Option<Charge> {
@@ -832,6 +890,7 @@ impl Kind for AiTokenLimit {
             cx.body_bytes,
             active.request_bytes,
         ));
+        active.held_model = held_model(Shape::classify(cx.head), cx.body);
     }
 
     fn response(&self, response: &mut ResponseHeader, state: &mut State) -> pingora::Result<()> {
@@ -890,11 +949,12 @@ impl Kind for AiTokenLimit {
         Ok(())
     }
 
-    fn finished(&self, _cx: &FinishCx<'_>, state: &mut State) {
+    fn finished(&self, cx: &FinishCx<'_>, state: &mut State) {
         let Some(active) = state.0.take() else {
             return;
         };
         if let Some(charge) = active.charge() {
+            note_gen_ai(cx, &active, charge);
             self.settle(*active, charge);
         }
     }

@@ -161,6 +161,7 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
     let plugins = config.plugins()?;
     let content_classifiers = config.content_classifiers()?;
     let waf_rulesets = config.waf_rulesets()?;
+    let ai_credentials = config.ai_credentials()?;
     let (mcp_audit, mcp_audit_service) = match config.mcp_audit_sink()? {
         Some(sink) => {
             let queue = mcp_audit::Audit::queue();
@@ -183,6 +184,7 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
             .with_plugins(plugins.clone())
             .with_content_classifiers(content_classifiers)
             .with_waf_rulesets(waf_rulesets)
+            .with_ai_credentials(ai_credentials)
             .with_portal(config.portal_apps.clone())
             .with_resolver(resolver.clone())
             .with_spiffe(spiffe.clone()),

@@ -395,6 +395,11 @@ pub(crate) fn build(snapshot: &Snapshot, context: &CompileContext) -> Result<Bui
         context.waf_rulesets(),
         parts.iter_mut().map(|(stages, _)| stages.as_mut_slice()),
     ));
+    rejected.extend(middleware::ai_gateway::bind(
+        snapshot,
+        context.ai_credentials(),
+        parts.iter_mut().map(|(stages, _)| stages.as_mut_slice()),
+    ));
     let stage_lists: Vec<&[middleware::Named]> =
         parts.iter().map(|(stages, _)| stages.as_slice()).collect();
     let l4_lists: Vec<&[l4::middleware::Named]> =
@@ -1000,6 +1005,7 @@ fn stages_of(
                 let chain: Vec<usize> = default.iter().copied().chain(own).collect();
                 if let Err(invalid) = middleware::check_cache_order(&stages, &chain)
                     .and_then(|()| middleware::ai_token_limit::check_one_per_chain(&stages, &chain))
+                    .and_then(|()| middleware::ai_gateway::check_chain(&stages, &chain))
                 {
                     rejected.push(Rejected::new(
                         app,

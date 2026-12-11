@@ -331,6 +331,7 @@ pub fn on_upstream_error(
         events,
         status: None,
         upstream_error: true,
+        gen_ai: &super::NO_GEN_AI,
     };
     super::run_attempt_failed(app.stages(), router.chain(), &finish, &mut ctx.chain);
     ctx.retry.next = Some(Next {

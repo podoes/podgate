@@ -60,6 +60,8 @@ Server span, named `<METHOD> <router>` (`<METHOD>` when no router matched, which
 |`podgate.tenant`, `podgate.app`, `podgate.router`, `podgate.service`|The matched router's names.|
 |`podgate.revision`|The revision that served it, when one was chosen.|
 |`http.request.header.<name>`|Each `attribute_headers` entry the request carried, at most 8 values of 256 bytes.|
+|`gen_ai.system`, `gen_ai.request.model`|Set by an `ai_gateway` in the chain: the provider and the model the provider is asked for (`docs/ref/mw-ai-gateway.md`).|
+|`gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`|Set by an `ai_token_limit` in the chain of an `ai_gateway` route, from what the provider's answer reported: the model that answered (cut at 128 bytes) and the prompt and completion tokens. Absent when the provider reported none.|
 
 Its status is error for a `5xx`, or for a request Pingora ended with an error before any response. Its parent is the caller's span when the trace is continued. A request a middleware answered (a `401`, say) has a server span and no upstream span.
 

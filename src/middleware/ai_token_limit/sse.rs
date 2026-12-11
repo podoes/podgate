@@ -15,7 +15,7 @@ use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::usage::{Reported, reported};
+use super::usage::{Reported, clip_model, reported};
 
 /// The most bytes of one event the scanner keeps. A usage chunk is small, so an event over this
 /// is never the one to remove: it is forwarded as it is and skipped to its end.
@@ -31,12 +31,17 @@ struct Frame {
     /// `response.completed` of the Responses API carries the usage inside `response`.
     #[serde(default)]
     response: Option<Inner>,
+    /// The model that answers, on every chunk of a chat stream.
+    #[serde(default)]
+    model: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct Inner {
     #[serde(default)]
     usage: Option<Value>,
+    #[serde(default)]
+    model: Option<String>,
 }
 
 /// What one complete event was.
@@ -44,6 +49,7 @@ struct Event {
     /// The event is the chunk that carries `usage` and nothing else (`choices` absent or empty).
     only: bool,
     reported: Option<Reported>,
+    model: Option<Box<str>>,
 }
 
 /// The scanner of one answer.
@@ -55,6 +61,8 @@ pub(super) struct Sse {
     /// An event too long to keep is being skipped to its end.
     skipping: bool,
     best: Option<Reported>,
+    /// The model the last usage-bearing event named.
+    model: Option<Box<str>>,
 }
 
 /// Where the first blank line (the end of an event) ends in `bytes`: just past `\n\n`,
@@ -119,6 +127,11 @@ fn read(event: &[u8]) -> Option<Event> {
     Some(Event {
         only,
         reported: reported(usage),
+        model: frame
+            .model
+            .as_deref()
+            .or_else(|| frame.response.as_ref()?.model.as_deref())
+            .map(clip_model),
     })
 }
 
@@ -130,6 +143,7 @@ impl Sse {
             carry: Vec::new(),
             skipping: false,
             best: None,
+            model: None,
         }
     }
 
@@ -137,6 +151,11 @@ impl Sse {
     /// a model cannot lower its own count by repeating a smaller one.
     pub(super) fn best(&self) -> Option<Reported> {
         self.best
+    }
+
+    /// The model the stream named in an event that carried `usage`, cut for a span.
+    pub(super) fn model(&self) -> Option<Box<str>> {
+        self.model.clone()
     }
 
     fn note(&mut self, reported: Option<Reported>) {
@@ -169,6 +188,9 @@ impl Sse {
                 && let Some(verdict) = read(event)
             {
                 found.push(verdict.reported);
+                if verdict.model.is_some() {
+                    self.model = verdict.model;
+                }
                 if self.drop_usage && verdict.only {
                     cut.push((at, at + end));
                 }
@@ -185,6 +207,9 @@ impl Sse {
                 && let Some(verdict) = read(rest)
             {
                 found.push(verdict.reported);
+                if verdict.model.is_some() {
+                    self.model = verdict.model;
+                }
                 if self.drop_usage && verdict.only {
                     cut.push((at, input.len()));
                 }

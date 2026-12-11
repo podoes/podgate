@@ -1606,6 +1606,121 @@
       "title": "Config",
       "type": "object"
     },
+    "middleware.ai_gateway": {
+      "additionalProperties": false,
+      "description": "The configuration of an `ai_gateway` middleware.",
+      "properties": {
+        "allow_model_override": {
+          "default": false,
+          "description": "Lets the client name the model, within `allowed_models`. Default `false`.",
+          "type": "boolean"
+        },
+        "allowed_models": {
+          "default": [],
+          "description": "The models a client may name. Empty allows any. Needs `allow_model_override`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "azure": {
+          "additionalProperties": false,
+          "description": "The deployment and API version. Required for `azure_openai`, refused otherwise.",
+          "properties": {
+            "api_version": {
+              "description": "The `api-version` query parameter, like `2024-10-21`.",
+              "type": "string"
+            },
+            "deployment": {
+              "description": "The deployment name, in the path.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "deployment",
+            "api_version"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "credential": {
+          "default": null,
+          "description": "A name of `AI_CREDENTIALS_FILE` that lists this app's tenant. Required for every provider\nbut `ollama`, which takes none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "default": null,
+          "description": "The model every request asks for, unless the client may choose.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "provider": {
+          "description": "The provider the router speaks to.",
+          "oneOf": [
+            {
+              "const": "openai",
+              "description": "`api.openai.com`.",
+              "type": "string"
+            },
+            {
+              "const": "azure_openai",
+              "description": "An Azure OpenAI deployment: the path names the deployment and the API version, the key\ngoes in `api-key`.",
+              "type": "string"
+            },
+            {
+              "const": "anthropic",
+              "description": "`api.anthropic.com`, through its OpenAI SDK compatibility layer.",
+              "type": "string"
+            },
+            {
+              "const": "gemini",
+              "description": "Google's Gemini OpenAI-compatible endpoint.",
+              "type": "string"
+            },
+            {
+              "const": "mistral",
+              "description": "`api.mistral.ai`.",
+              "type": "string"
+            },
+            {
+              "const": "bedrock",
+              "description": "Amazon Bedrock, the `bedrock-runtime` OpenAI-compatible endpoint, with a Bedrock API key.",
+              "type": "string"
+            },
+            {
+              "const": "ollama",
+              "description": "An Ollama server: no key.",
+              "type": "string"
+            },
+            {
+              "const": "openai_compatible",
+              "description": "Any server that speaks the OpenAI path. A key is optional.",
+              "type": "string"
+            }
+          ]
+        },
+        "type": {
+          "const": "ai_gateway"
+        }
+      },
+      "required": [
+        "provider",
+        "name",
+        "type"
+      ],
+      "title": "Config",
+      "type": "object"
+    },
     "middleware.ai_token_limit": {
       "additionalProperties": false,
       "description": "The configuration of an `ai_token_limit` middleware.",
@@ -6870,6 +6985,7 @@
     },
     "middleware": {
       "add_prefix": "#/$defs/middleware.add_prefix",
+      "ai_gateway": "#/$defs/middleware.ai_gateway",
       "ai_token_limit": "#/$defs/middleware.ai_token_limit",
       "api_key": "#/$defs/middleware.api_key",
       "basic_auth": "#/$defs/middleware.basic_auth",

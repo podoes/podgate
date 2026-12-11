@@ -52,6 +52,7 @@ mod mcp_oauth;
 mod mcp_tool_access;
 mod metrics;
 mod mtls;
+mod mw_ai_gateway;
 mod mw_ai_token_limit;
 mod mw_api_key;
 mod mw_basic_auth;

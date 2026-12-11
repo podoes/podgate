@@ -1220,6 +1220,7 @@ mod test {
             events: &events,
             status,
             upstream_error: true,
+            gen_ai: &crate::middleware::NO_GEN_AI,
         };
         let counted = |circuit: &CircuitBreaker| {
             let counts = circuit

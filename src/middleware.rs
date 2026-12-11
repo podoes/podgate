@@ -21,7 +21,7 @@
 //! Until step 2, a snapshot that names the kind is refused with `middleware_not_built`.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use pingora::http::{RequestHeader, ResponseHeader};
@@ -34,6 +34,7 @@ use crate::client_ip::ForwardedView;
 use crate::compile::Invalid;
 use crate::error::AppError;
 use crate::events::EventFeed;
+use crate::observe::tracing::GenAi;
 use crate::route::Selected;
 use crate::service::upstream_policy::UpstreamPolicy;
 use crate::table::{CompiledApp, RoutingTable};
@@ -41,6 +42,8 @@ use crate::wasm as engine;
 use podgate_model::{App, Declared};
 
 pub mod add_prefix;
+pub mod ai_gateway;
+mod ai_json;
 pub mod ai_token_limit;
 pub mod api_key;
 pub mod basic_auth;
@@ -165,6 +168,9 @@ pub struct RequestCx<'a> {
     pub reason: &'a mut Option<&'static str>,
     /// Where a hook notes the ids of the rules that matched, for the access log's `waf_rules`.
     pub waf_rules: &'a mut Option<Box<str>>,
+    /// Where a hook notes the GenAI attributes of the request (`ai_gateway`: the system and the
+    /// model asked for), for the trace span.
+    pub gen_ai: &'a mut Option<GenAi>,
     /// The name of the router that matched, for a hook that tells an extension where it runs.
     pub router: &'a str,
     /// The claims a `jwt_auth` stage of the chain verified, for a stage that decides on them
@@ -250,7 +256,13 @@ pub struct FinishCx<'a> {
     /// The request failed on the upstream side before an answer arrived (refused, reset, timed
     /// out).
     pub upstream_error: bool,
+    /// The GenAI attributes of the request's trace span, for a stage that learns them from the
+    /// answer (`ai_token_limit`: the tokens and the model that answered).
+    pub gen_ai: &'a Mutex<Option<GenAi>>,
 }
+
+/// A [`FinishCx::gen_ai`] nobody reads, for the paths that run no request to its end.
+pub(crate) static NO_GEN_AI: Mutex<Option<GenAi>> = Mutex::new(None);
 
 /// How an attempt to reach a server failed, for [`Kind::on_upstream_error`]. Only failures the
 /// upstream client library marks retryable (no response byte arrived) are reported.
@@ -1144,6 +1156,8 @@ kinds! {
 
     "ai_token_limit" => AiTokenLimit(ai_token_limit::AiTokenLimit),
 
+    "ai_gateway" => AiGateway(ai_gateway::AiGateway),
+
     "waf" => Waf(waf::Waf),
 
     "circuit_breaker" => CircuitBreaker(circuit_breaker::CircuitBreaker),
@@ -1190,6 +1204,8 @@ schemas! {
     "wasm" => wasm::Config,
 
     "waf" => waf::Config,
+
+    "ai_gateway" => ai_gateway::Config,
 
     "add_prefix" => add_prefix::Config,
 

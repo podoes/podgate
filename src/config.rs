@@ -91,6 +91,7 @@ const _: () =
 /// | `WASM_MAX_CONCURRENT` | available cores, at most 256 | WASM filter runs at once, 1..=256. |
 /// | `WASM_QUEUE_TIMEOUT_MS` | `1000` | How long a filter run waits for a worker before `503`, 1..=60000. |
 /// | `BASIC_AUTH_MAX_CONCURRENT` | available cores, at most 256 | `basic_auth` password verifications at once, 1..=256; one tenant may hold half of them. |
+/// | `AI_CREDENTIALS_FILE` | unset | JSON file with the provider keys `ai_gateway` middlewares may name, `{"<name>": {"key_file": "/run/secrets/anthropic", "tenants": ["<tenant id>"]}}`, read once at startup; a bad entry or a key file that cannot be read stops startup and the reason names the entry. The key is 1 to 4096 bytes after one trailing newline. Never part of a snapshot, which names a credential and only one that lists the app's tenant. Unset: no `ai_gateway` can name a key. Reference: `docs/ref/mw-ai-gateway.md`. |
 /// | `WAF_MAX_CONCURRENT` | available cores, at most 256 | `waf` rule evaluations at once, 1..=256; one tenant may hold half of them; a request waits at most a second for one and is then answered `503`. |
 /// | `WAF_RULESETS_FILE` | unset | JSON file with the rule sets `waf` middlewares may name, `{"<name>": {"conf": "/etc/podgate/waf/crs/main.conf", "tenants": ["<tenant id>"]}}`, at most 64, each `conf` a ModSecurity configuration (SecLang) loaded once at startup by a pure Rust engine; a bad entry or a configuration that does not load stops startup and the reason names the entry. The paranoia level and the rule exclusions are the operator's, in the `conf`. Never part of a snapshot, which names a rule set and only one that lists the app's tenant. Unset: no `waf` can name a rule set. Reference: `docs/ref/mw-waf.md`. |
 /// | `HEALTH_MAX_CONCURRENT` | `64` | Active health probes in flight at once across all tenants, 1..=4096. |
@@ -254,6 +255,9 @@ pub struct Config {
     /// File with the rule sets `waf` middlewares may name. Absent: none. Read once at startup by
     /// [`Config::waf_rulesets`].
     pub waf_rulesets_file: Option<PathBuf>,
+    /// File with the provider keys `ai_gateway` middlewares may name. Absent: none. Read once at
+    /// startup by [`Config::ai_credentials`].
+    pub ai_credentials_file: Option<PathBuf>,
     /// File-system operations static services run at once, across all tenants.
     pub static_max_concurrent_reads: NonZeroUsize,
     /// Percent of a tenant's `max_buffer_bytes` its response cache may hold at most
@@ -313,6 +317,7 @@ impl Default for Config {
             plugins_cgroup_root: None,
             content_classifiers_file: None,
             waf_rulesets_file: None,
+            ai_credentials_file: None,
             static_max_concurrent_reads: default_static_reads(),
             cache_tenant_max_percent: crate::cache::DEFAULT_TENANT_MAX_PERCENT,
             upstream_pool_size: DEFAULT_UPSTREAM_POOL,
@@ -530,6 +535,27 @@ impl Config {
             None => Ok(Classifiers::default()),
             Some(path) => Classifiers::load(path).map_err(|err| ConfigError {
                 var: "CONTENT_CLASSIFIERS_FILE",
+                reason: format!("{}: {err}", path.display()).into(),
+            }),
+        }
+    }
+
+    /// Loads the AI provider keys: the file named by `AI_CREDENTIALS_FILE`, or none when it is
+    /// unset. Every key file the entries name is read, so a key that cannot be read stops startup
+    /// here.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] for `AI_CREDENTIALS_FILE` when the file cannot be read or an entry is invalid
+    /// (the reason names the entry and the field).
+    pub fn ai_credentials(
+        &self,
+    ) -> Result<crate::middleware::ai_gateway::Credentials, ConfigError> {
+        use crate::middleware::ai_gateway::Credentials;
+        match &self.ai_credentials_file {
+            None => Ok(Credentials::default()),
+            Some(path) => Credentials::load(path).map_err(|err| ConfigError {
+                var: "AI_CREDENTIALS_FILE",
                 reason: format!("{}: {err}", path.display()).into(),
             }),
         }
@@ -940,6 +966,7 @@ impl Config {
         config.plugins_cgroup_root = non_empty("PLUGINS_CGROUP_ROOT")?.map(PathBuf::from);
         config.content_classifiers_file = non_empty("CONTENT_CLASSIFIERS_FILE")?.map(PathBuf::from);
         config.waf_rulesets_file = non_empty("WAF_RULESETS_FILE")?.map(PathBuf::from);
+        config.ai_credentials_file = non_empty("AI_CREDENTIALS_FILE")?.map(PathBuf::from);
         config.dns = resolve::Settings::from_lookup(&lookup)?;
         if let Some(list) = lookup("CATCH_ALL_TENANTS") {
             config.catch_all_tenants = list
@@ -1000,6 +1027,7 @@ mod test {
             ("BASIC_AUTH_MAX_CONCURRENT", "3"),
             ("WAF_MAX_CONCURRENT", "5"),
             ("WAF_RULESETS_FILE", "/etc/podgate/waf-rulesets.json"),
+            ("AI_CREDENTIALS_FILE", "/etc/podgate/ai-credentials.json"),
             ("HEALTH_MAX_CONCURRENT", "8"),
             ("STATIC_MAX_CONCURRENT_READS", "5"),
             ("UPSTREAM_POOL_SIZE", "64"),
@@ -1088,6 +1116,7 @@ mod test {
                     "/etc/podgate/content-classifiers.json"
                 )),
                 waf_rulesets_file: Some(PathBuf::from("/etc/podgate/waf-rulesets.json")),
+                ai_credentials_file: Some(PathBuf::from("/etc/podgate/ai-credentials.json")),
                 node_name: Some("n1".into()),
                 acme_ca_file: Some(PathBuf::from("/etc/acme-root.pem")),
                 acme_dns_zones: vec!["example.com".into(), "sub.example.org".into()],

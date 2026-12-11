@@ -459,6 +459,9 @@ fn pem_body(pem: &str) -> String {
 
 /// `PORTAL_APPS` for the fixture's app `t1/a`, which declares a `portal` middleware. The pin is
 /// the operator's and lives in the environment: no overview answer may show a part of it.
+/// The provider key the planted `ai_gateway` credential holds, in a file the operator names.
+const AI_KEY: &str = "sk-planted-ai-key-4d1";
+
 const PORTAL_PIN: &str = "t1/a=https://pin-issuer-planted-4d1.test|jwks:https://pin-keys-planted-4d1.test/jwks|pin-audience-planted-4d1";
 
 /// One middleware of every built kind, with a planted secret wherever the kind takes one. A kind
@@ -674,6 +677,10 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
             "content_guard",
             json!({"rules": [{"name": "planted", "pattern": guard_pattern, "action": "redact"}]}),
         ),
+        (
+            "ai_gateway",
+            json!({"provider": "openai", "credential": "planted", "model": "gpt-planted"}),
+        ),
         ("waf", json!({"ruleset": "crs", "mode": "detect"})),
         ("portal", json!({"tenant_claim": "tenant"})),
     ];
@@ -737,6 +744,18 @@ fn planted_waf() -> String {
     let rules = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/waf/rules.conf");
     let rulesets = json!({"crs": {"conf": rules, "tenants": ["t1"]}});
     std::fs::write(&file, rulesets.to_string()).expect("write the rule sets file");
+    file.to_string_lossy().into_owned()
+}
+
+/// The operator's `AI_CREDENTIALS_FILE` for the planted snapshot: the credential `planted`, whose key
+/// and key file path no overview may show. Returns the path of the list.
+fn planted_credentials() -> String {
+    let dir = std::env::temp_dir().join(format!("podgate-overview-ai-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the credentials directory");
+    std::fs::write(dir.join("provider-key"), AI_KEY).expect("write the provider key");
+    let file = dir.join("credentials.json");
+    let credentials = json!({"planted": {"key_file": dir.join("provider-key"), "tenants": ["t1"]}});
+    std::fs::write(&file, credentials.to_string()).expect("write the credentials file");
     file.to_string_lossy().into_owned()
 }
 
@@ -831,11 +850,13 @@ fn planted(upstream: SocketAddr) -> (Value, Vec<String>) {
 async fn overview_redacts_secrets() {
     let stores = planted_stores();
     let waf = planted_waf();
+    let credentials = planted_credentials();
     let (plugins, _plugin) = planted_plugins().await;
     let podgate = Podgate::start_with_env(&[
         ("RATE_LIMIT_STORES_FILE", &stores),
         ("PLUGINS_FILE", &plugins),
         ("WAF_RULESETS_FILE", &waf),
+        ("AI_CREDENTIALS_FILE", &credentials),
         ("PORTAL_APPS", PORTAL_PIN),
     ])
     .await;
@@ -847,6 +868,8 @@ async fn overview_redacts_secrets() {
         "pin-keys-planted-4d1".to_owned(),
         "pin-audience-planted-4d1".to_owned(),
         "tests/fixtures/waf/rules.conf".to_owned(),
+        AI_KEY.to_owned(),
+        "provider-key".to_owned(),
     ]);
     push(&podgate, &pushed).await;
 
@@ -949,11 +972,13 @@ fn a_listed_name_holding_a_planted_secret_is_still_caught() {
 async fn every_describe_is_secret_free() {
     let stores = planted_stores();
     let waf = planted_waf();
+    let credentials = planted_credentials();
     let (plugins, _plugin) = planted_plugins().await;
     let podgate = Podgate::start_with_env(&[
         ("RATE_LIMIT_STORES_FILE", &stores),
         ("PLUGINS_FILE", &plugins),
         ("WAF_RULESETS_FILE", &waf),
+        ("AI_CREDENTIALS_FILE", &credentials),
         ("PORTAL_APPS", PORTAL_PIN),
     ])
     .await;
