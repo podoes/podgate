@@ -350,10 +350,13 @@ impl Waf {
         let verdict = match verdict {
             Ok(Ok(verdict)) => verdict,
             Ok(Err(err)) => {
-                tracing::warn!(error = %err, app = cx.app.id(), "the WAF rule engine failed");
+                // The engine's messages can quote the request (a header, a body), so only which
+                // step failed is logged.
+                let step = failed_step(&err);
+                tracing::warn!(step, app = cx.app.id(), "the WAF rule engine failed");
                 return Ok(match parts.mode {
                     Mode::Block => Err(AppError::Internal(anyhow::anyhow!(
-                        "the WAF rule engine failed: {err}"
+                        "the WAF rule engine failed at {step}"
                     ))),
                     Mode::Detect => {
                         parts
@@ -384,6 +387,18 @@ impl Waf {
             }
             _ => Ok(Ok(())),
         }
+    }
+}
+
+/// Which step of the evaluation an engine error came from, in words that quote nothing: the
+/// engine's own text holds request bytes.
+fn failed_step(err: &zentinel_modsec::Error) -> &'static str {
+    use zentinel_modsec::Error;
+    match err {
+        Error::ProcessUri { .. } => "the request line",
+        Error::ProcessRequestHeaders { .. } => "the request headers",
+        Error::ProcessRequestBody { .. } => "the request body",
+        _ => "the rules",
     }
 }
 
@@ -619,6 +634,36 @@ SecRule REQUEST_HEADERS:User-Agent "@contains probe" "id:3,phase:1,pass"
             "a rule that only passes is reported"
         );
         assert_eq!(verdict.block, None);
+    }
+
+    #[test]
+    fn an_engine_failure_is_logged_by_step_and_never_by_its_text() {
+        use zentinel_modsec::Error;
+        let quoting = |message: &str| message.to_owned();
+        for (err, step) in [
+            (
+                Error::ProcessUri {
+                    message: quoting("GET /?p=SECRET-BYTES"),
+                },
+                "the request line",
+            ),
+            (
+                Error::ProcessRequestHeaders {
+                    message: quoting("x: SECRET-BYTES"),
+                },
+                "the request headers",
+            ),
+            (
+                Error::ProcessRequestBody {
+                    message: quoting("SECRET-BYTES"),
+                },
+                "the request body",
+            ),
+        ] {
+            assert_eq!(failed_step(&err), step);
+            assert!(!failed_step(&err).contains("SECRET"));
+        }
+        assert_eq!(failed_step(&Error::MissingRuleId), "the rules");
     }
 
     #[test]
