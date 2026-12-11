@@ -62,6 +62,25 @@ fn rss_kib(pid: u32) -> u64 {
         .expect("VmRSS")
 }
 
+/// CPU time the daemon has used, in clock ticks (`utime + stime`), to tell a push that waits from a
+/// push that works.
+fn cpu_ticks(pid: u32) -> u64 {
+    let stat =
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("read the daemon's stat");
+    // The command name is in parentheses and may hold spaces: count fields after the last `)`.
+    let rest = stat.rsplit_once(')').expect("a command name").1;
+    let mut fields = rest.split_whitespace().skip(11);
+    let user: u64 = fields
+        .next()
+        .and_then(|field| field.parse().ok())
+        .expect("utime");
+    let system: u64 = fields
+        .next()
+        .and_then(|field| field.parse().ok())
+        .expect("stime");
+    user + system
+}
+
 #[tokio::test]
 #[ignore = "a measurement, not a check: run it with --release and --run-ignored only"]
 async fn compile_scale_ten_thousand_apps() {
@@ -79,23 +98,35 @@ async fn compile_scale_ten_thousand_apps() {
     let after_first = rss_kib(podgate.pid());
 
     // A push that changes one app's server port: the version goes up, another app moves each time.
-    let mut times: Vec<Duration> = Vec::with_capacity(PUSHES);
-    for k in 0..PUSHES {
+    // `COMPILE_SCALE_PUSHES` changes how many, to see whether the latency keeps drifting.
+    let pushes = std::env::var("COMPILE_SCALE_PUSHES")
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(PUSHES);
+    let mut times: Vec<Duration> = Vec::with_capacity(pushes);
+    for k in 0..pushes {
         ports[k * 487 % APPS] = base.wrapping_add(1 + u16::try_from(k).expect("small"));
         let pushed = snapshot_of(2 + u64::try_from(k).expect("small"), &ports);
+        let cpu = cpu_ticks(podgate.pid());
         let started = Instant::now();
         let response = podgate.push_snapshot(&pushed).await;
         times.push(started.elapsed());
         assert_eq!(response.status, 200, "push {k}: {response:?}");
         println!(
-            "compile_scale: push {k}: {:?}, VmRSS {:.0} MiB",
+            "compile_scale: push {k}: {:?}, daemon CPU {} ms, VmRSS {:.0} MiB",
             times[k],
+            (cpu_ticks(podgate.pid()) - cpu) * 10,
             rss_kib(podgate.pid()) as f64 / 1024.0
         );
     }
+    let in_order = times.clone();
     let after_pushes = rss_kib(podgate.pid());
     times.sort();
-    let (min, median, max) = (times[0], times[PUSHES / 2], times[PUSHES - 1]);
+    let (min, median, max) = (times[0], times[pushes / 2], times[pushes - 1]);
+    let half = pushes / 2;
+    let (mut early, mut late) = (in_order[..half].to_vec(), in_order[half..].to_vec());
+    early.sort();
+    late.sort();
 
     // The daemon still serves what it compiled.
     let served = podgate.get("a42.example.com", "/").await;
@@ -106,7 +137,12 @@ async fn compile_scale_ten_thousand_apps() {
         size as f64 / 1_048_576.0
     );
     println!("compile_scale: first push {initial:?}");
-    println!("compile_scale: {PUSHES} one-app pushes: min {min:?}, median {median:?}, max {max:?}");
+    println!("compile_scale: {pushes} one-app pushes: min {min:?}, median {median:?}, max {max:?}");
+    println!(
+        "compile_scale: median of the first half {:?}, of the second half {:?}",
+        early[early.len() / 2],
+        late[late.len() / 2]
+    );
     println!(
         "compile_scale: VmRSS after the first push {:.0} MiB, after the others {:.0} MiB",
         after_first as f64 / 1024.0,

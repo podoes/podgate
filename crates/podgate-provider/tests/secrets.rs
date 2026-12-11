@@ -596,3 +596,67 @@ async fn an_app_arrives_when_its_value_does_and_follows_a_rotation() {
     );
     harness.stop().await.expect("the engine stops cleanly");
 }
+
+/// A source that sends one state and then waits for ever.
+struct Once(Vec<SourceApp>);
+
+impl podgate_provider::source::Source for Once {
+    fn name(&self) -> &str {
+        "one"
+    }
+
+    async fn run(self, updates: tokio::sync::mpsc::Sender<podgate_provider::source::Update>) {
+        let state = podgate_provider::source::Update::state("one", self.0, Vec::new());
+        let _ = updates.send(state).await;
+        std::future::pending::<()>().await;
+    }
+}
+
+/// `check` and `print` take one pass over the sources and stop: the merge only learns that a
+/// reference is wanted, so the pass reads the stores and merges again. Without that the answer
+/// is always `secret_unavailable` and the app is missing.
+#[tokio::test]
+async fn the_first_pass_reads_the_stores_and_keeps_the_app_without_showing_the_value() {
+    let dir = scratch("secrets-first-pass");
+    let token = write(&dir, "token", "hvs.the-token\n");
+    let fake = FakeHttp::start().await;
+    fake.set(
+        "/v1/secret/data/team/app",
+        kv(&json!({ "password": SECRET })),
+    );
+    let config = config(
+        Path::new("/nonexistent/admin.sock"),
+        &vault_config(&fake.origin(), &token, ""),
+    );
+    let mut engine = podgate_provider::Engine::new(config, UpstreamPolicy::builtin())
+        .with_tuning(common::fast_tuning());
+    engine
+        .add_source(Once(vec![app_with_reference(
+            "web",
+            "web.test",
+            "team-7",
+            "secret://vault/team/app#password",
+        )]))
+        .expect("registered");
+    let merged = engine
+        .first_pass(std::time::Duration::from_secs(10))
+        .await
+        .expect("the pass finishes");
+
+    assert_eq!(codes(&merged), Vec::<(&str, bool)>::new(), "no finding");
+    assert_eq!(
+        client_secret(&merged, "one-web").as_deref(),
+        Some(SECRET),
+        "the app is in, with the value the store holds"
+    );
+    let shown = merged.redacted_body(1);
+    assert!(
+        shown.contains("one-web"),
+        "the app is in what `print` shows"
+    );
+    assert!(
+        !shown.contains(SECRET),
+        "the value is in a field no fixed list of secrets names: {shown}"
+    );
+    assert!(shown.contains("[redacted]"), "{shown}");
+}

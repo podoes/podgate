@@ -757,3 +757,36 @@ async fn access_log_hides_an_api_key_read_from_the_query() {
         "{text}"
     );
 }
+
+/// A key that is kept (`remove_key: false`) is still in the query when the log is written, and a
+/// key that passed is as much a credential as one that failed.
+#[tokio::test]
+async fn access_log_hides_an_api_key_the_stage_leaves_in_the_query() {
+    let dir = Dir::new();
+    let log = dir.file("access.log");
+    let podgate =
+        Podgate::start_with_env(&[("ACCESS_LOG_FILE", log.to_str().expect("utf-8 path"))]).await;
+    let upstream = Upstream::start("hello").await;
+    // SHA-256 of "test".
+    let hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let guarded = with_middleware(
+        app("a.test", &["a.test"], &[serving("r1", upstream.addr)]),
+        "keys",
+        "api_key",
+        json!({
+            "key_source": {"query": "api_key"}, "remove_key": false,
+            "keys": [{"id": "ci", "sha256": hash}],
+        }),
+    );
+    let mut pushed = snapshot(1, &[guarded]);
+    pushed["observability"] =
+        json!({ "access_log": { "fields": { "names": { "query": "keep" } } } });
+    let response = podgate.push_snapshot(&pushed).await;
+    assert_eq!(response.status, 200, "{response:?}");
+
+    let ok = podgate.get("a.test", "/p?x=1&api_key=test").await;
+    assert_eq!(ok.status, 200, "{ok:?}");
+    let lines = wait_for(&log, 1).await;
+    assert_eq!(parse(&lines[0])["query"], "x=1&api_key=[redacted]");
+    assert!(!lines.join("\n").contains("api_key=test"), "{lines:?}");
+}

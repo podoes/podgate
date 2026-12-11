@@ -693,3 +693,121 @@ async fn http_wasm_handle_response_runs_with_is_error_when_the_upstream_fails() 
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
+
+/// An upstream that reads each request and answers it only once [`Self::release`] is called.
+struct HeldUpstream {
+    addr: std::net::SocketAddr,
+    arrived: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    release: tokio::sync::watch::Sender<bool>,
+}
+
+impl HeldUpstream {
+    async fn start() -> Self {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicUsize;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let arrived = Arc::new(AtomicUsize::new(0));
+        let (release, hold) = tokio::sync::watch::channel(false);
+        let counted = Arc::clone(&arrived);
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let (counted, mut hold) = (Arc::clone(&counted), hold.clone());
+                tokio::spawn(async move {
+                    let mut seen = Vec::new();
+                    let mut chunk = [0_u8; 4096];
+                    let head_end = loop {
+                        if let Some(at) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break at + 4;
+                        }
+                        match stream.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => seen.extend_from_slice(&chunk[..read]),
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&seen[..head_end]).to_ascii_lowercase();
+                    let length: usize = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok())
+                        .unwrap_or(0);
+                    while seen.len() < head_end + length {
+                        match stream.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => seen.extend_from_slice(&chunk[..read]),
+                        }
+                    }
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    if hold.wait_for(|released| *released).await.is_err() {
+                        return;
+                    }
+                    drop(
+                        stream
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                            )
+                            .await,
+                    );
+                });
+            }
+        });
+        Self {
+            addr,
+            arrived,
+            release,
+        }
+    }
+}
+
+#[tokio::test]
+async fn http_wasm_an_instance_that_read_the_body_and_waits_for_the_response_stays_charged() {
+    // Reads the body (which stops the first run and starts it again), keeps its instance for
+    // `handle_response`. The tenant's buffer budget holds one such instance and not two: the one
+    // that waits for its response is paid for while the upstream is slow.
+    let wat = guest(
+        "",
+        r#"(func (export "handle_request") (result i64)
+             (drop (call $read_body (i32.const 0) (i32.const 1024) (i32.const 4096)))
+             (i64.const 1))
+           (func (export "handle_response") (param i32 i32))"#,
+    );
+    let module = module("charged", &wat);
+    let file = plugins_file(&module, &["t1"], 50_000_000);
+    let podgate = Podgate::start_with_env(&[("HTTP_WASM_PLUGINS_FILE", file.text())]).await;
+    let upstream = HeldUpstream::start().await;
+    let guarded = with_middleware(
+        app("a", &["a.test"], &[serving("r1", upstream.addr)]),
+        "demo",
+        "http_wasm",
+        json!({"plugin": "demo"}),
+    );
+    // The plugin's `max_memory_bytes` is 524288, plus room for a small body and not for a second
+    // instance.
+    let mut pushed = snapshot(1, &[guarded]);
+    pushed["tenants"][0]["budget"]["max_buffer_bytes"] = json!(524_288 + 2_000);
+    let response = podgate.push_snapshot(&pushed).await;
+    assert_eq!(response.status, 200, "{response:?}");
+
+    let request = post("/", "hello");
+    let (first, second) = tokio::join!(podgate.send_raw(&request), async {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while upstream.arrived.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "the first request never arrived");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let second = tokio::time::timeout(Duration::from_secs(5), podgate.send_raw(&request)).await;
+        let _ = upstream.release.send(true);
+        second
+    });
+    assert_eq!(first.status, 200, "{first:?}");
+    let second = second.expect("the second request was refused, not held at the upstream");
+    assert_eq!(second.status, 503, "{second:?}");
+
+    let third = podgate.send_raw(&post("/", "hello")).await;
+    assert_eq!(
+        third.status, 200,
+        "the charge ends with the response: {third:?}"
+    );
+}

@@ -822,6 +822,20 @@ mod test {
         ] {
             assert!(compile(&config).is_err(), "{bad}");
         }
+
+        // The stage ANDs the user's filter with the attribute match, one level deeper: a filter
+        // that nests 16 levels is refused now, not when the first user logs in.
+        let nested =
+            |levels: usize| format!("{}(a=b){}", "(&".repeat(levels - 1), ")".repeat(levels - 1));
+        let searching = |filter: String| {
+            with(&json!({"bind_dn": "cn=s", "bind_password": "x", "search_filter": filter}))
+        };
+        assert!(
+            compile(&searching(nested(15))).is_ok(),
+            "15 levels leave room for the wrapper"
+        );
+        let refused = compile(&searching(nested(16))).expect_err("16 levels do not");
+        assert!(refused.message.contains("search_filter"), "{refused:?}");
         compile(&with(&json!({
             "address": "ldaps://ldap.internal", "transport": "t",
             "bind_dn": "cn=svc,dc=example,dc=com", "bind_password": "x",
