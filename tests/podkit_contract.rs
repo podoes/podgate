@@ -844,7 +844,9 @@ async fn podkit_acme_walkthrough() {
 
     // The fixture, with pebble as the CA, the account key podkit generated once, and a local
     // container where the fixture has the container address.
-    let key = KeyPair::generate().expect("account key").serialize_pem();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+        .expect("account key")
+        .serialize_pem();
     let mut snapshot = fixture_on("acme", None, Some(container.addr));
     snapshot["acme"]["directory_url"] = json!(pebble.directory);
     snapshot["acme"]["account_key_pem"] = json!(key);
