@@ -5,7 +5,7 @@
 //! An error names the setting (`tls.ca_file`, `tls.cert_file`, `tls.key_file`), never the content
 //! of a file.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use hyper_rustls::ConfigBuilderExt as _;
 use rustls_pki_types::pem::PemObject;
@@ -19,12 +19,19 @@ pub(crate) struct TlsPem {
     pub(crate) key: Option<Vec<u8>>,
 }
 
+/// The crypto provider of every client of this crate. Passed explicitly because a workspace build
+/// also turns on rustls' `ring` feature (Pingora needs it), and then rustls cannot pick a process
+/// default by itself.
+pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    static PROVIDER: LazyLock<Arc<rustls::crypto::CryptoProvider>> =
+        LazyLock::new(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+    Arc::clone(&PROVIDER)
+}
+
 pub(crate) fn tls_config(pem: TlsPem) -> Result<rustls::ClientConfig, String> {
-    let builder = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|err| format!("TLS: {err}"))?;
+    let builder = rustls::ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|err| format!("TLS: {err}"))?;
     let builder = match pem.ca {
         Some(ca) => {
             let mut roots = rustls::RootCertStore::empty();

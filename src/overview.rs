@@ -212,6 +212,8 @@ struct SummaryView<'a> {
     /// The writer that owns the snapshot, when it sent a name.
     #[serde(skip_serializing_if = "Option::is_none")]
     writer: Option<&'a str>,
+    /// `TLS_PQ_MODE`: `off`, `prefer` or `require`.
+    tls_pq_mode: &'static str,
     tenants: usize,
     apps: usize,
     routers: usize,
@@ -233,6 +235,7 @@ fn summary<'a>(table: &RoutingTable, runtime: &Runtime<'a>) -> SummaryView<'a> {
         boot_id: runtime.boot_id,
         metrics_addr: runtime.metrics_addr,
         writer: runtime.writer,
+        tls_pq_mode: crate::crypto::mode().as_str(),
         tenants: table.tenant_ids().count(),
         apps: table.apps().len(),
         routers: 0,

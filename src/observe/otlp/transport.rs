@@ -4,7 +4,6 @@
 //! export failed; what is batched and what is dropped on failure is the signal's.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -68,12 +67,12 @@ impl std::fmt::Debug for Transport {
 }
 
 fn tls_config(roots: rustls::RootCertStore) -> Result<rustls::ClientConfig, rustls::Error> {
-    Ok(rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()?
-    .with_root_certificates(roots)
-    .with_no_client_auth())
+    Ok(
+        rustls::ClientConfig::builder_with_provider(crate::crypto::provider())
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    )
 }
 
 /// The PEM certificates of `path` as a trust store.
@@ -109,7 +108,7 @@ fn client(config: &Collector, https: bool) -> Result<OtlpClient, ConfigError> {
         HttpsConnectorBuilder::new().with_tls_config(tls)
     } else if https {
         HttpsConnectorBuilder::new()
-            .try_with_platform_verifier()
+            .with_provider_and_platform_verifier(crate::crypto::provider())
             .map_err(|err| {
                 bad(
                     "OTEL_EXPORTER_OTLP_ENDPOINT",

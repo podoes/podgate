@@ -294,13 +294,11 @@ fn tls(name: &str, host: &str, ca: &Path) -> Result<Tls, LoadError> {
     if roots.is_empty() {
         return Err(bad(name, format!("{} holds no certificate", ca.display())));
     }
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|err| bad(name, err.to_string()))?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let config = rustls::ClientConfig::builder_with_provider(crate::crypto::provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|err| bad(name, err.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let server_name = ServerName::try_from(host.to_owned())
         .map_err(|_| bad(name, "`url` host is not a DNS name or an IP address"))?;
     Ok(Tls {

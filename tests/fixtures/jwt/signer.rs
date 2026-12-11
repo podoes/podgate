@@ -9,12 +9,12 @@
     reason = "each includer uses some of the helpers, and `pub` is what `tests/mw_jwt.rs` needs"
 )]
 
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ring::rand::SystemRandom;
-use ring::signature::{
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{
     self, EcdsaKeyPair, Ed25519KeyPair, KeyPair, RsaKeyPair, RsaPublicKeyComponents,
 };
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 
 const RSA_A: &[u8] = include_bytes!("rsa2048-a.pk8");
@@ -66,7 +66,7 @@ impl Signer {
         let rng = SystemRandom::new();
         let alg = &signature::ECDSA_P256_SHA256_FIXED_SIGNING;
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(alg, &rng).expect("generate");
-        let pair = EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref(), &rng).expect("p256");
+        let pair = EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref()).expect("p256");
         Self::new(kid, Key::Es256(pair))
     }
 
@@ -74,7 +74,7 @@ impl Signer {
         let rng = SystemRandom::new();
         let alg = &signature::ECDSA_P384_SHA384_FIXED_SIGNING;
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(alg, &rng).expect("generate");
-        let pair = EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref(), &rng).expect("p384");
+        let pair = EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref()).expect("p384");
         Self::new(kid, Key::Es384(pair))
     }
 
@@ -92,7 +92,7 @@ impl Signer {
     pub fn jwk(&self) -> Value {
         let mut jwk = match &self.key {
             Key::Rsa(pair) => {
-                let parts = RsaPublicKeyComponents::<Vec<u8>>::from(pair.public());
+                let parts = RsaPublicKeyComponents::<Vec<u8>>::from(pair.public_key());
                 json!({"kty": "RSA", "n": b64(&parts.n), "e": b64(&parts.e)})
             }
             Key::Es256(pair) | Key::Es384(pair) => {
@@ -114,7 +114,7 @@ impl Signer {
     /// The DER of an RSA public key (what an attacker would use as an HMAC secret).
     pub fn public_der(&self) -> Vec<u8> {
         match &self.key {
-            Key::Rsa(pair) => pair.public().as_ref().to_vec(),
+            Key::Rsa(pair) => pair.public_key().as_ref().to_vec(),
             _ => Vec::new(),
         }
     }
@@ -151,7 +151,7 @@ impl Signer {
                     "PS384" => &signature::RSA_PSS_SHA384,
                     _ => &signature::RSA_PSS_SHA512,
                 };
-                let mut out = vec![0_u8; pair.public().modulus_len()];
+                let mut out = vec![0_u8; pair.public_key().modulus_len()];
                 pair.sign(padding, &rng, input.as_bytes(), &mut out)
                     .expect("rsa sign");
                 out
@@ -186,10 +186,10 @@ pub fn forge_hmac(alg: &str, secret: &[u8], kid: Option<&str>, claims: &Value) -
     }
     let input = format!("{}.{}", b64(head.to_string()), b64(claims.to_string()));
     let digest = match alg {
-        "HS256" => ring::hmac::HMAC_SHA256,
-        "HS384" => ring::hmac::HMAC_SHA384,
-        _ => ring::hmac::HMAC_SHA512,
+        "HS256" => aws_lc_rs::hmac::HMAC_SHA256,
+        "HS384" => aws_lc_rs::hmac::HMAC_SHA384,
+        _ => aws_lc_rs::hmac::HMAC_SHA512,
     };
-    let tag = ring::hmac::sign(&ring::hmac::Key::new(digest, secret), input.as_bytes());
+    let tag = aws_lc_rs::hmac::sign(&aws_lc_rs::hmac::Key::new(digest, secret), input.as_bytes());
     format!("{input}.{}", b64(tag.as_ref()))
 }

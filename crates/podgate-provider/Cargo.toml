@@ -17,20 +17,20 @@ workspace = true
 anyhow = "1.0.104"
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 bytes = "1.12.2"
-hickory-proto = { version = "0.26.3", features = ["dnssec-ring"] }
+hickory-proto = { version = "0.26.3", features = ["dnssec-aws-lc-rs"] }
 hickory-resolver = "0.26.3"
 http = "1.5.0"
 http-body-util = "0.1"
 httparse = "1.10.1"
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "native-tokio", "tls12", "rustls-platform-verifier", "ring"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "native-tokio", "tls12", "rustls-platform-verifier", "aws-lc-rs"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client", "client-legacy", "http1", "tokio"] }
 hyper = { version = "1.12.0", default-features = false, features = ["client", "http1"] }
 podgate-model = { version = "0.3.0", path = "../podgate-model", features = ["schema"] }
 podgate-rule = { version = "0.3.0", path = "../podgate-rule" }
-rcgen = { version = "0.14.10", default-features = false, features = ["pem", "ring"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["pem", "aws_lc_rs"] }
 regex = "1.13.2"
-ring = "0.17.14"
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+aws-lc-rs = "1.19.0"
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustls-pki-types = "1.16.0"
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -38,7 +38,7 @@ serde_json = "1.0.157"
 serde_yaml_ng = "0.10.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time", "signal"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 toml = { version = "1.2.1", default-features = false, features = ["parse", "serde"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
@@ -92,3 +92,7 @@ path = "tests/nomad_logs.rs"
 [[test]]
 name = "redis_logs"
 path = "tests/redis_logs.rs"
+
+[features]
+# A FIPS 140-3 build of the TLS stack; see docs/ref/crypto.md.
+fips = ["rustls/fips", "aws-lc-rs/fips"]

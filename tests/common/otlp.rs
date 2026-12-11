@@ -198,7 +198,7 @@ fn tls_acceptor(tls: Tls<'_>) -> Option<tokio_rustls::TlsAcceptor> {
     let Tls::Mutual(server, client) = tls else {
         return None;
     };
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut roots = rustls::RootCertStore::empty();
     roots.add(client.der.clone()).expect("client root");
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(

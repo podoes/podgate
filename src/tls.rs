@@ -16,10 +16,7 @@ use std::sync::Arc;
 
 use pingora::listeners::tls::TlsSettings;
 use pingora::tls::sign::CertifiedKey;
-use pingora::tls::{
-    CertificateDer, ClientHello, CryptoProvider, PrivateKeyDer, ResolvesServerCert,
-    install_default_crypto_provider,
-};
+use pingora::tls::{CertificateDer, ClientHello, PrivateKeyDer, ResolvesServerCert};
 use rustls_pki_types::pem::PemObject;
 use thiserror::Error;
 
@@ -167,8 +164,7 @@ impl CertStore {
 }
 
 fn parse_certified_key(certificate: &Certificate) -> Result<CertifiedKey, String> {
-    install_default_crypto_provider();
-    let provider = CryptoProvider::get_default().ok_or("no crypto provider installed")?;
+    let provider = crate::crypto::provider();
     let chain = CertificateDer::pem_slice_iter(certificate.cert_pem.as_bytes())
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| format!("cert_pem: {err}"))?;

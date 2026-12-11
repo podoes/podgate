@@ -133,6 +133,7 @@ Model, for orientation: podgate is push-only. A control-plane writer (podkit's a
 | Internal CA (`tls internal`) | none | yes | built by change 0103 (local CA with an offline root and a name-constrained intermediate, short-lived leaves, trust recipes; the CA is in the provider, no ACME server) |
 | OCSP stapling | none | automatic | built (verified staples, fetched through the upstream policy; must-staple by default, `ocsp: on` for any certificate with a responder, see `docs/ref/ocsp.md`) |
 | Mutual TLS (client auth) | `clientAuth` | `client_auth` | built (0021 enforcement, 0057 modes) |
+| Post-quantum key exchange | the Go 1.24 default of `crypto/tls`, not a setting | the Go 1.24 default of `crypto/tls`, not a setting | built (`TLS_PQ_MODE`: `off`, `prefer` by default, `require`; hybrid X25519MLKEM768 on every path podgate terminates or originates, negotiated group in the metrics; certificates stay classical, see `docs/ref/crypto.md`) |
 | Min and max version, cipher suites, curves, ALPN | `tls.options` | `protocols`, `ciphers`, `curves`, `alpn` | built (`max_version` and `curves` are rejected, not ignored) |
 | Default certificate, strict SNI | `tls.stores.default`, `sniStrict` | `default_sni`, `fallback_sni` | built (strict SNI is per app) |
 | SNI against Host check | none (domain fronting possible, GHSA-fh26-gfpp-7xxx) | `strict_sni_host` | built, on by default |

@@ -8,6 +8,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use crate::acme;
+use crate::crypto::PqMode;
 use crate::entry::{self, EntryPoint};
 use crate::fairq::Settings as BackendLimiterSettings;
 use crate::h3;
@@ -104,6 +105,7 @@ const _: () =
 /// | `DASHBOARD_AUTH_FILE` | unset | htpasswd file (`user:hash` lines, bcrypt or argon2, the limits of `basic_auth`) the dashboard asks for. Read once at startup; a bad entry stops startup. Only valid with `DASHBOARD_ADDR`. |
 /// | `DASHBOARD_HOSTS` | unset | Comma-separated host names the dashboard's `Host` header may carry besides its bound address and, on a loopback or wildcard bind, `localhost`. Needed when the dashboard is reached under a name, such as through podgate itself. Only valid with `DASHBOARD_ADDR`. |
 /// | `TLS_MIN_VERSION` | `1.2` | Lowest TLS version the HTTPS entry points serve, `1.2` or `1.3`. Pingora builds one rustls config per listener, so a connection below it is refused after the handshake (`421`), or at the ClientHello when the client offers no TLS 1.3 suite. An app's `tls.min_version` can only raise it. |
+/// | `TLS_PQ_MODE` | `prefer` | Post-quantum key exchange on every TLS path the daemon terminates or originates: `off` (conventional groups only), `prefer` (hybrid `X25519MLKEM768` first, conventional groups as the fallback, TLS 1.2 stays available and is not post-quantum protected) or `require` (the hybrid group on TLS 1.3 only: a peer or backend that cannot negotiate it fails the handshake). Process-wide, never in a snapshot. Startup stops when the build cannot enforce the mode. Reference: `docs/ref/crypto.md`. |
 /// | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Base URL of an OTLP/HTTP collector, `http://` or `https://`; spans are POSTed to `<endpoint>/v1/traces` as protobuf. Unset: nothing is exported (requests are still sampled and their trace context propagated). Never part of a snapshot. |
 /// | `OTEL_EXPORTER_OTLP_HEADERS` | unset | `name=value,...` sent with every export, such as an API key. Values are used as written and never logged. |
 /// | `OTEL_EXPORTER_OTLP_CERTIFICATE` | unset | PEM file with the roots to trust for an `https` collector instead of the platform's. |
@@ -213,6 +215,8 @@ pub struct Config {
     pub dashboard_hosts: Vec<Box<str>>,
     /// Lowest TLS version served (`TLS_MIN_VERSION`); the floor of every app's `tls.min_version`.
     pub tls_min_version: TlsVersion,
+    /// Post-quantum key exchange policy (`TLS_PQ_MODE`).
+    pub tls_pq_mode: PqMode,
     /// Where traces go and how many a node allows; see [`ExportConfig`]. No endpoint: nothing is
     /// exported.
     pub otel: ExportConfig,
@@ -289,6 +293,7 @@ impl Default for Config {
             dashboard_auth_file: None,
             dashboard_hosts: Vec::new(),
             tls_min_version: TlsVersion::V1_2,
+            tls_pq_mode: PqMode::Prefer,
             otel: ExportConfig::default(),
             otel_metrics: MetricsExportConfig::default(),
             otel_logs: LogsExporter::default(),
@@ -876,6 +881,12 @@ impl Config {
                 }
             };
         }
+        if let Some(raw) = non_empty("TLS_PQ_MODE")? {
+            config.tls_pq_mode = PqMode::parse(&raw).ok_or_else(|| ConfigError {
+                var: "TLS_PQ_MODE",
+                reason: format!("{raw:?} is not `off`, `prefer` or `require`").into(),
+            })?;
+        }
         config.otel = ExportConfig::from_lookup(&lookup)?;
         config.otel_metrics = MetricsExportConfig::from_lookup(&lookup, &config.otel.collector)?;
         config.otel_logs = LogsExporter::from_lookup(&lookup, &config.otel.collector)?;
@@ -980,6 +991,7 @@ mod test {
             ("DASHBOARD_AUTH_FILE", "/etc/podgate/dashboard.htpasswd"),
             ("DASHBOARD_HOSTS", "dash.example, Ops.Example"),
             ("TLS_MIN_VERSION", "1.3"),
+            ("TLS_PQ_MODE", "require"),
             ("CATCH_ALL_TENANTS", "t1, t2,,"),
             ("PORTAL_APPS", "ops/portal=https://idp.example|oidc|web"),
             ("CACHE_TENANT_MAX_PERCENT", "40"),
@@ -1038,6 +1050,7 @@ mod test {
                 access_log_file: Some(PathBuf::from("/var/log/podgate/access.log")),
                 mcp_audit_file: Some(PathBuf::from("/var/log/podgate/mcp-audit.log")),
                 tls_min_version: TlsVersion::V1_3,
+                tls_pq_mode: PqMode::Require,
                 otel: ExportConfig::default(),
                 otel_metrics: MetricsExportConfig::default(),
                 otel_logs: LogsExporter::default(),
@@ -1240,6 +1253,19 @@ mod test {
         assert_eq!(
             err.to_string(),
             "invalid ENTRY_POINTS: entry \"b=oops/http\": \"oops\" is not a socket address like 0.0.0.0:8080 (invalid socket address syntax)"
+        );
+    }
+
+    #[test]
+    fn tls_pq_mode_is_off_prefer_or_require() {
+        for bad in ["Prefer", "on", "1", "hybrid"] {
+            let err = config(&[("TLS_PQ_MODE", bad)]).expect_err(bad);
+            assert_eq!(err.var, "TLS_PQ_MODE", "{bad:?}");
+        }
+        assert_eq!(config(&[]).expect("defaults").tls_pq_mode, PqMode::Prefer);
+        assert_eq!(
+            config(&[("TLS_PQ_MODE", "off")]).expect("off").tls_pq_mode,
+            PqMode::Off
         );
     }
 

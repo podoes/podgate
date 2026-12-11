@@ -8,7 +8,6 @@ use pingora::utils::tls::WrappedX509;
 use pingora::utils::tls::parse_x509;
 use rustls::RootCertStore;
 use rustls::client::WebPkiServerVerifier;
-use rustls::crypto::ring;
 use rustls::pki_types::CertificateDer;
 use rustls::server::WebPkiClientVerifier;
 use rustls::server::danger::ClientCertVerifier;
@@ -83,7 +82,7 @@ impl Bundle {
             hash.update(cert.as_ref());
         }
         let store = Arc::new(store);
-        let provider = Arc::new(ring::default_provider());
+        let provider = crate::crypto::provider();
         let server =
             WebPkiServerVerifier::builder_with_provider(Arc::clone(&store), Arc::clone(&provider))
                 .build()

@@ -58,6 +58,7 @@ pub mod compile;
 pub mod compress;
 pub mod config;
 pub mod conflict;
+pub mod crypto;
 pub mod dashboard;
 pub mod entry;
 pub mod error;
@@ -144,6 +145,12 @@ pub use wake::{Wake, WakeService};
 /// `OTEL_EXPORTER_OTLP_CERTIFICATE` file cannot be read, `PLUGINS_FILE` or `CONTENT_CLASSIFIERS_FILE` is invalid, or a plugin
 /// cannot be started or does not answer `Describe` within five seconds.
 pub fn run(config: &Config) -> anyhow::Result<()> {
+    crypto::install(config.tls_pq_mode)?;
+    tracing::info!(
+        tls_pq_mode = config.tls_pq_mode.as_str(),
+        hybrid_available = crypto::hybrid_available(),
+        "TLS key exchange policy"
+    );
     let upstream_policy = config.upstream_policy()?;
     let resolver = service::resolve::Resolver::new(config.dns.clone(), upstream_policy.clone());
     let static_roots = config.static_roots()?;

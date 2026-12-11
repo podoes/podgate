@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use common::dns::Dns;
 use common::{Podgate, Response, TestCert, app, snapshot};
 use rustls::ServerConfig;
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::{Value, json};

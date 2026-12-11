@@ -220,7 +220,7 @@ impl Terminator {
     ///
     /// rustls' error when the TLS provider cannot build a configuration.
     pub fn new(acme: Acme, staples: Staples) -> Result<Self, rustls::Error> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = crate::crypto::provider();
         let mut config = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&version::TLS12, &version::TLS13])?
             .with_client_cert_verifier(Arc::new(HandshakeVerifier::new()))
@@ -281,6 +281,9 @@ impl Terminator {
         let Ok(Ok(tls)) = handshake else {
             return Err(Failed::Handshake);
         };
+        if let Some(ssl) = tls.get_ssl() {
+            crate::crypto::record_handshake(crate::crypto::Path::L4, ssl);
+        }
         if let Some(options) = options
             && let Some(digest) = tls.ssl_digest()
             && options
@@ -321,12 +324,11 @@ mod test {
 
     /// The first flight of a TLS client with `name` (none: no server name) offering `alpn`.
     fn client_hello(name: Option<&str>, alpn: &[&str]) -> Vec<u8> {
-        let mut config =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .expect("versions")
-                .with_root_certificates(RootCertStore::empty())
-                .with_no_client_auth();
+        let mut config = ClientConfig::builder_with_provider(crate::crypto::provider())
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth();
         config.alpn_protocols = alpn.iter().map(|name| name.as_bytes().to_vec()).collect();
         let server = ServerName::try_from(name.unwrap_or("192.0.2.1").to_owned()).expect("name");
         let mut connection = ClientConnection::new(Arc::new(config), server).expect("client");

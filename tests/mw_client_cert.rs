@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use common::{
     Podgate, Response, TestCa, TestCert, TestClient, app, serving, snapshot, with_middleware,
 };
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::{ClientConfig, RootCertStore};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

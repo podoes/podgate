@@ -99,7 +99,7 @@ impl ResolvesServerCert for Fixed {
 /// A TLS config whose only ALPN protocol is `acme-tls/1`, serving the challenge certificate.
 fn server_config(name: &str, key_authorization: &str) -> Result<Arc<ServerConfig>, Box<str>> {
     let (cert, key) = challenge_certificate(name, key_authorization).map_err(|e| e.to_string())?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::crypto::provider();
     let signing_key = provider
         .key_provider
         .load_private_key(PrivateKeyDer::from(key))

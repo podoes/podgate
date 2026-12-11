@@ -11,7 +11,7 @@ use common::{
     Podgate, TestCa, TestCert, TestClient, Upstream, app, serving, snapshot, with_middleware,
 };
 use rustls::client::ResolvesClientCert;
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::sign::CertifiedKey;
 use rustls::{ClientConfig, RootCertStore, SignatureScheme, SupportedProtocolVersion};
 use serde_json::{Value, json};

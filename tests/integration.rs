@@ -83,6 +83,7 @@ mod plan;
 mod podkit_contract;
 mod pool;
 mod portal;
+mod pq_tls;
 mod proxy;
 mod proxy_protocol;
 mod quota;

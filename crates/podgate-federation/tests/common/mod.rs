@@ -161,7 +161,7 @@ pub async fn get(
 pub fn anonymous_client(pki: &Pki, dir: &Dir) -> std::sync::Arc<rustls::ClientConfig> {
     let ca = pki.ca_file(&dir.0, "anon-ca");
     let roots = roots("anon", &ca).expect("roots");
-    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("versions")

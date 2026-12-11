@@ -648,7 +648,8 @@ async fn oidc_callback_sets_session() {
     assert_eq!(form["grant_type"], "authorization_code");
     assert_eq!(form["code"], "c1");
     assert_eq!(form["redirect_uri"], format!("https://a.test{CALLBACK}"));
-    let challenge = ring::digest::digest(&ring::digest::SHA256, form["code_verifier"].as_bytes());
+    let challenge =
+        aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, form["code_verifier"].as_bytes());
     assert_eq!(URL_SAFE_NO_PAD.encode(challenge), login.challenge, "PKCE");
     let basic = STANDARD.encode("app1:s3cret%2Fwith+space%26odd");
     assert_eq!(

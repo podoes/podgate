@@ -470,6 +470,9 @@ async fn acme_ari_renewal() {
 async fn revoke(ca_file: &Path, directory: &str, account_key_pem: &str, cert_pem: &str) {
     let der = PrivatePkcs8KeyDer::from_pem_slice(account_key_pem.as_bytes()).expect("account key");
     let key = Key::from_pkcs8_der(der.clone_key()).expect("usable key");
+    // Installs the process default provider: Pingora also turns on rustls' `ring`, so rustls
+    // cannot pick one for `instant-acme` by itself.
+    let _ = podgate::crypto::provider();
     let (account, _) = Account::builder_with_root(ca_file)
         .expect("builder")
         .create_from_key((key, PrivateKeyDer::Pkcs8(der)), directory.to_owned())

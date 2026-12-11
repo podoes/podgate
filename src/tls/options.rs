@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use pingora::proxy::Session;
 use rustls::CipherSuite;
-use rustls::crypto::ring::ALL_CIPHER_SUITES;
+use rustls::crypto::aws_lc_rs::ALL_CIPHER_SUITES;
 
 use super::hello::Hello;
 use crate::compile::Invalid;

@@ -160,13 +160,11 @@ pub(crate) fn server_config(
     staples: Staples,
     settings: &Settings,
 ) -> Result<quinn::ServerConfig, EndpointError> {
-    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .map_err(EndpointError::Tls)?
-    .with_no_client_auth()
-    .with_cert_resolver(Arc::new(Resolver { table, staples }));
+    let mut tls = rustls::ServerConfig::builder_with_provider(crate::crypto::provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(EndpointError::Tls)?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(Resolver { table, staples }));
     tls.alpn_protocols = vec![ALPN.to_vec()];
     // `max_early_data_size` stays 0: a 0-RTT request could be replayed. quinn refuses a
     // configuration that sets anything else but "all", and the test pins this.
@@ -297,16 +295,14 @@ mod test {
     #[test]
     fn the_server_config_builds_with_zero_rtt_off() {
         let _ = config();
-        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .expect("TLS 1.3")
-        .with_no_client_auth()
-        .with_cert_resolver(Arc::new(Resolver {
-            table: TableHandle::new(),
-            staples: Staples::default(),
-        }));
+        let tls = rustls::ServerConfig::builder_with_provider(crate::crypto::provider())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3")
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Resolver {
+                table: TableHandle::new(),
+                staples: Staples::default(),
+            }));
         assert_eq!(tls.max_early_data_size, 0, "0-RTT is off by default");
         // quinn enables 0-RTT only for `u32::MAX`, so 0 keeps it off.
     }

@@ -80,7 +80,7 @@ impl Pki {
         let cert = params.signed_by(&key, &self.issuer).expect("sign server");
         let private = rustls::pki_types::PrivateKeyDer::try_from(key.serialize_der())
             .expect("server key der");
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_safe_default_protocol_versions()
             .expect("protocol versions");

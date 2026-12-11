@@ -50,6 +50,7 @@ impl TlsAccept for CaptureServerName {
         &self,
         ssl: &TlsRef,
     ) -> Option<Arc<dyn Any + Send + Sync>> {
+        crate::crypto::record_handshake(crate::crypto::Path::Inbound, ssl);
         let name = ssl
             .server_name()
             .map(|name| Box::from(&*host::normalize(name)));

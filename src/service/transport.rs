@@ -737,7 +737,7 @@ fn load_client_cert(cert_pem: &str, key_pem: &str) -> Result<Arc<CertKey>, Strin
     let bytes = key.secret_der().to_vec();
     let key = PrivateKeyDer::try_from(bytes.clone())
         .map_err(|_| "client_cert.key_pem is not a PKCS#8, PKCS#1 or SEC1 key".to_owned())?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::crypto::provider();
     rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| "TLS versions unavailable".to_owned())?

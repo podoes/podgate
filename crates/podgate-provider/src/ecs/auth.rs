@@ -29,11 +29,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use aws_lc_rs::{digest, hmac};
 use bytes::Bytes;
 use http::header::HeaderValue;
 use http::{Method, Request, Uri};
 use http_body_util::Full;
-use ring::{digest, hmac};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::sync::Mutex;

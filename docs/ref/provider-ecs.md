@@ -144,4 +144,4 @@ A task that stopped between the list and its description (`MISSING`) is not repo
 
 ## Dependencies
 
-No AWS SDK. Requests are signed by `ring` (already in the build for TLS) through a few dozen lines of Signature Version 4, checked against the published AWS test vector `get-vanilla` and, in the tests, by a fake API that recomputes every signature. `aws-sigv4` was measured and rejected; the figures are in the spec's Decisions.
+No AWS SDK. Requests are signed by `aws-lc-rs` (already in the build for TLS) through a few dozen lines of Signature Version 4, checked against the published AWS test vector `get-vanilla` and, in the tests, by a fake API that recomputes every signature. `aws-sigv4` was measured and rejected; the figures are in the spec's Decisions.

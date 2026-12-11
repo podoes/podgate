@@ -40,7 +40,7 @@ Nothing is stapled unless every one of these holds, because a bad staple is wors
 - `thisUpdate` is not in the future, `nextUpdate` is present and in the future.
 - The signature verifies with the issuer's key, or with a delegated responder's key when the response includes that certificate, the certificate was signed by the issuer, is valid now and carries `id-kp-OCSPSigning`. A signer that is neither is refused.
 
-The structures are parsed by the RustCrypto `x509-ocsp` crate; signatures are verified with the signature algorithms of the rustls crypto provider (ring), the code that verifies TLS certificates.
+The structures are parsed by the RustCrypto `x509-ocsp` crate; signatures are verified with the signature algorithms of the rustls crypto provider (aws-lc-rs), the code that verifies TLS certificates.
 
 ## Schedule
 

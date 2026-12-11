@@ -1,6 +1,6 @@
 //! Tokens, keys and signatures of `jwt_auth`.
 //!
-//! There is no signature code here: `ring` checks the signatures and the HMAC. This file decides
+//! There is no signature code here: `aws-lc-rs` checks the signatures and the HMAC. This file decides
 //! which key may check which token, and it is built so that the token never chooses.
 //!
 //! - The algorithm list of the configuration is the only source of algorithms. The `alg` header
@@ -11,7 +11,7 @@
 //!   of one type is never handed to the primitive of another (an RSA public key is never an HMAC
 //!   secret, an `oct` key never checks an RS256 token).
 //! - RSA moduli outside 2048 to 8192 bits and exponents under 65537 are refused when a key is
-//!   read, and `ring` checks the same range again when it verifies.
+//!   read, and `aws-lc-rs` checks the same range again when it verifies.
 //! - A token is read only up to [`MAX_TOKEN`] bytes. Base64url is strict: no padding, no
 //!   stray trailing bits. A header with `crit` is refused whole, as are `alg` and `kid` that are
 //!   not strings.
@@ -20,9 +20,9 @@
 
 use std::fmt;
 
+use aws_lc_rs::{hmac, signature};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ring::{hmac, signature};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
@@ -424,7 +424,7 @@ impl Key {
                 if !RSA_BITS.contains(&bits) {
                     return Err(KeyError::RsaSize(bits));
                 }
-                // ring takes up to 33 bits; 5 bytes cover them.
+                // aws-lc-rs takes up to 33 bits; 5 bytes cover them.
                 let exponent = e
                     .iter()
                     .try_fold(0_u64, |acc, byte| {

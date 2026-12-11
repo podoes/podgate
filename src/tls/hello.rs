@@ -280,7 +280,7 @@ impl<'a> Reader<'a> {
 mod test {
     use std::sync::Arc;
 
-    use rustls::crypto::ring::default_provider;
+    use rustls::crypto::aws_lc_rs::default_provider;
     use rustls::pki_types::ServerName;
     use rustls::version::{TLS12, TLS13};
     use rustls::{ClientConfig, ClientConnection, RootCertStore};

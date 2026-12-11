@@ -1,6 +1,6 @@
 # Upstream issues for cloudflare/pingora
 
-podgate carries patched copies of two Pingora 0.9.1 crates, wired by `[patch.crates-io]` in `Cargo.toml`: `pingora-proxy` in `vendor/pingora-proxy/` (sections 1 to 3 and 6) and `pingora-core` in `vendor/pingora-core/` (sections 4 and 5). Each copy can be dropped only when a Pingora release covers every change in it, so file them together (one issue each, linked).
+podgate carries patched copies of two Pingora 0.9.1 crates, wired by `[patch.crates-io]` in `Cargo.toml`: `pingora-proxy` in `vendor/pingora-proxy/` (sections 1 to 3 and 6) and `pingora-core` in `vendor/pingora-core/` (sections 4, 5 and 7). Each copy can be dropped only when a Pingora release covers every change in it, so file them together (one issue each, linked).
 
 Reproduce each against the registry crate: `diff -ru ~/.cargo/registry/src/*/pingora-proxy-0.9.1/src vendor/pingora-proxy/src`, and the same for `pingora-core-0.9.1` and `vendor/pingora-core/src`.
 
@@ -14,6 +14,7 @@ Upstream status (2026-11-22, cloudflare/pingora `main` at `3f87e92`). Runnable r
 |4|Filed as [#1141](https://github.com/cloudflare/pingora/issues/1141), as the rustls counterpart of `upstream_tls_verify_callback` (`cb16c87`, OpenSSL and BoringSSL only).|
 |5|Filed as [#1144](https://github.com/cloudflare/pingora/issues/1144); reproduction `tests/runtime_group.rs` in the repo above.|
 |6|Drafted from change 0130, not filed.|
+|7|Not filed (podgate only needs the key exchange group in its hook).|
 
 ---
 
@@ -143,3 +144,11 @@ if tasks.is_empty() {
 ```
 
 The default does nothing, so behaviour is unchanged. Bounding what is held is the application's job: it sees every task before it keeps it, and an `Err` from the callback, with nothing written, ends the request through the normal error path. podgate holds the response of a route with an `llm_guard` response guard this way (`src/proxy/hold.rs`); the proof is `tests/mw_llm_guard.rs` (`guard_response_phase_blocks`, `guard_response_stream_held_until_end`, `guard_held_response_over_cap_is_502_nothing_sent`).
+
+---
+
+## 7. rustls: the handshake hook cannot tell which key exchange group was negotiated
+
+`vendor/pingora-core/src/protocols/tls/rustls/{mod,stream}.rs`. The `TlsRef` that `TlsAccept::handshake_complete_callback` receives carries the peer certificates, the cipher suite, the version and the SNI, but not the key exchange group, so a server cannot tell a post-quantum handshake (`X25519MLKEM768`) from a conventional one. The patch adds `TlsRef::key_exchange_group() -> Option<u16>`, the wire code of `ConnectionCommon::negotiated_key_exchange_group()`; podgate counts it in `podgate_tls_handshakes_total` (`docs/ref/crypto.md`). An upstream change would expose the group the same way, or give the callback the rustls `CommonState`.
+
+Also in this crate and related: `pingora_rustls::install_default_crypto_provider` installs `ring` whenever no provider is installed. podgate installs its own first (`src/crypto.rs`), so that call is a no-op there; no Pingora change is needed.

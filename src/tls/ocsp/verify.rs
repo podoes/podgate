@@ -11,7 +11,6 @@
 
 use std::time::SystemTime;
 
-use pingora::tls::{CryptoProvider, install_default_crypto_provider};
 use sha1::Sha1;
 use sha2::Digest;
 use x509_cert::Certificate;
@@ -231,8 +230,7 @@ fn verify_signature(
     message: &[u8],
     signature: &[u8],
 ) -> Result<(), Reason> {
-    install_default_crypto_provider();
-    let provider = CryptoProvider::get_default().ok_or(Reason::UnsupportedAlgorithm)?;
+    let provider = crate::crypto::provider();
     let signature_id = alg_content(algorithm).ok_or(Reason::UnsupportedAlgorithm)?;
     let key_id = alg_content(&key.algorithm).ok_or(Reason::UnsupportedAlgorithm)?;
     let mut known = false;

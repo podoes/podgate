@@ -42,7 +42,7 @@ Unknown fields are `invalid_middleware`: a setting is never ignored.
 1. The token is read from the first place that has one, up to 8 KiB. Missing is `401`.
 2. The header is read. `crit` is refused whole. `alg` must be a string in `algorithms`; `none`, an unknown name and an unlisted one fail here, before any key is touched. `kid` must be a string.
 3. The key is chosen by `kid`. A token without `kid` is tried against the keys whose type fits its `alg`, at most 4. A key has a type and an algorithm needs one: an RSA key serves `RS*` and `PS*` only, an EC key the one curve of its algorithm, an Ed25519 key `EdDSA`, an `oct` key `HS*` only (and only when it is as long as the hash). The classic algorithm confusion, an HS256 token signed with an RSA public key as the secret, finds no key. A key whose JWK names an `alg` serves that algorithm only.
-4. The signature is checked by `ring` (RSA PKCS#1 and PSS with 2048 to 8192 bit moduli, ECDSA with fixed-size signatures, Ed25519, HMAC in constant time). Base64url is strict: no padding, no stray bits.
+4. The signature is checked by `aws-lc-rs` (RSA PKCS#1 and PSS with 2048 to 8192 bit moduli, ECDSA with fixed-size signatures, Ed25519, HMAC in constant time). Base64url is strict: no padding, no stray bits.
 5. The claims. `exp` is required (a missing or non-numeric one is `401`) and the token is expired from `exp + leeway` on. `nbf` and `iat` may not be in the future beyond the leeway. `iss`, `aud` and `max_token_age_secs` when configured. All of these are `401`.
 6. `required_claims`. A token that passed everything above and lacks one is `403`.
 

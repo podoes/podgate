@@ -8,9 +8,9 @@
 //! A second login started in another tab replaces the cookie, so the first of the two fails its
 //! `state` check and the visitor starts again.
 
+use aws_lc_rs::digest::{SHA256, digest};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 

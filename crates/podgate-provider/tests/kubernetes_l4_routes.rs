@@ -1234,7 +1234,7 @@ async fn tcp_exchange(addr: SocketAddr, hello: &[u8], context: &dyn Fn() -> Stri
 /// The bytes of the first flight of a TLS client for `server_name`.
 fn client_hello(server_name: &'static str) -> Vec<u8> {
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("protocol versions")
@@ -1412,7 +1412,7 @@ async fn translated_l4_routes_validate() {
     roots.add(cert.der().clone()).expect("root");
     let client = Arc::new(
         rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()
         .expect("protocol versions")

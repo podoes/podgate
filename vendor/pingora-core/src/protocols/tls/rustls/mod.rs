@@ -34,6 +34,7 @@ pub struct TlsRef {
     pub(super) cipher: Option<&'static str>,
     pub(super) version: Option<&'static str>,
     pub(super) server_name: Option<String>,
+    pub(super) key_exchange_group: Option<u16>,
 }
 
 impl TlsRef {
@@ -59,6 +60,13 @@ impl TlsRef {
     /// Returns the negotiated TLS protocol version (e.g. "TLSv1.3"), if available.
     pub fn version(&self) -> Option<&'static str> {
         self.version
+    }
+
+    /// Returns the wire code of the negotiated key exchange group (for example `0x11ec` for
+    /// `X25519MLKEM768`), if any. podgate patch: lets a handshake hook tell a post-quantum
+    /// handshake from a classical one.
+    pub fn key_exchange_group(&self) -> Option<u16> {
+        self.key_exchange_group
     }
 
     /// Returns the SNI hostname sent by the peer, if any. Only populated on

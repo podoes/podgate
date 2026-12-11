@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{Podgate, TestCa, TestCert, TestClient, app, serving};
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore, ServerConfig, SupportedProtocolVersion};
@@ -1302,4 +1302,75 @@ async fn l4_proxy_protocol_header_comes_before_the_client_hello() {
         tag_for(&podgate, "edge", &hello(Some("a.test"), &[])).await,
         None
     );
+}
+
+#[tokio::test]
+async fn l4_termination_obeys_tls_pq_mode() {
+    let podgate =
+        Podgate::start_with_entry_points(&ENTRY_POINTS, &[("TLS_PQ_MODE", "require")]).await;
+    let cert = TestCert::new(&["a.test"]);
+    let (backend, _plain) = echo().await;
+    let routers = [router(
+        "a",
+        "edge",
+        "svc",
+        json!({ "match": { "sni": "a.test" }, "tls": {} }),
+    )];
+    let mut pushed = snap(1, &[tcp_app("a", "t1", &routers, &[("svc", backend.addr)])]);
+    pushed["certificates"] = json!([cert.entry(&["a.test"])]);
+    push(&podgate, &pushed).await;
+
+    let mut tls = tls_connect(
+        &podgate,
+        "edge",
+        "a.test",
+        client_config(&cert, &[], None, both_versions()),
+    )
+    .await
+    .expect("a hybrid client is served");
+    assert_eq!(
+        tls.get_ref()
+            .1
+            .negotiated_key_exchange_group()
+            .map(|group| group.name()),
+        Some(rustls::NamedGroup::X25519MLKEM768)
+    );
+    assert!(served(&mut tls, b"hybrid").await);
+
+    let mut classical = default_provider();
+    classical.kx_groups.retain(|group| {
+        !matches!(
+            group.name(),
+            rustls::NamedGroup::X25519MLKEM768 | rustls::NamedGroup::secp256r1MLKEM768
+        )
+    });
+    let mut roots = RootCertStore::empty();
+    roots.add(cert.der.clone()).expect("trust the certificate");
+    let classical = Arc::new(
+        ClientConfig::builder_with_provider(Arc::new(classical))
+            .with_protocol_versions(both_versions())
+            .expect("protocol versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    assert!(
+        tls_connect(&podgate, "edge", "a.test", classical)
+            .await
+            .is_err(),
+        "a classical client is refused in require"
+    );
+    let tls12 = client_config(&cert, &[], None, &[&rustls::version::TLS12]);
+    assert!(
+        tls_connect(&podgate, "edge", "a.test", tls12)
+            .await
+            .is_err(),
+        "a TLS 1.2 client is refused in require"
+    );
+
+    let hybrid = metric(
+        &podgate,
+        r#"podgate_tls_handshakes_total{path="l4",group="X25519MLKEM768"}"#,
+    )
+    .await;
+    assert_eq!(hybrid, 1);
 }

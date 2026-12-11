@@ -40,10 +40,10 @@ hickory-resolver = "0.26.3"
 hmac = "0.13.0"
 http = "1.5.0"
 http-body-util = "0.1"
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "native-tokio", "tls12", "rustls-platform-verifier", "ring"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "native-tokio", "tls12", "rustls-platform-verifier", "aws-lc-rs"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client", "client-legacy", "http1", "tokio"] }
 httpdate = "1.0.3"
-instant-acme = { version = "0.8.5", default-features = false, features = ["ring", "hyper-rustls", "time", "x509-parser", "rcgen"] }
+instant-acme = { version = "0.8.5", default-features = false, features = ["aws-lc-rs", "hyper-rustls", "time", "x509-parser", "rcgen"] }
 ipnet = "2.12.2"
 md-5 = "0.11.0"
 miniz_oxide = "0.9.1"
@@ -51,10 +51,10 @@ pingora = { version = "0.9", features = ["proxy", "lb", "rustls"] }
 pingora-ketama = "0.9"
 podgate-model = { version = "0.3.0", path = "crates/podgate-model", features = ["schema"] }
 prost = "0.14"
-rcgen = { version = "0.14.10", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.13.2"
 rustix = { version = "1.1.6", features = ["fs", "net", "process"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustls-pki-types = "1.16.0"
 ruzstd = "0.9.1"
 schemars = "1.2.3"
@@ -64,7 +64,7 @@ sha2 = "0.11.1"
 subtle = "2.6.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tower-http = { version = "0.7.1", features = ["request-id", "timeout", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
@@ -74,8 +74,8 @@ httparse = "1.10.1"
 x509-ocsp = { version = "0.2.1", features = ["std"] }
 x509-cert = { version = "0.2.5", default-features = false, features = ["std"] }
 sha1 = { version = "0.11.0", default-features = false }
-ring = "0.17.14"
-quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+aws-lc-rs = "1.19.0"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 h2 = "0.4.20"
 h3 = "0.0.8"
 h3-quinn = "0.0.10"
@@ -89,6 +89,8 @@ futures-util = { version = "0.3.34", default-features = false, features = ["allo
 h3-stats = []
 # Entry points for the cargo-fuzz targets in `fuzz/` (`scripts/fuzz.sh`). Off in every shipped build.
 fuzzing = []
+# A FIPS 140-3 build of the TLS stack (`docs/ref/crypto.md`): aws-lc-rs builds its FIPS module, which needs Go and CMake. Off in the shipped image.
+fips = ["rustls/fips", "aws-lc-rs/fips"]
 
 [lints]
 workspace = true

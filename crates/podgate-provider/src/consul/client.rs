@@ -124,7 +124,7 @@ impl Client {
     /// The reason the platform's root certificates cannot be loaded.
     pub(super) fn new(base: &str, token: Option<Secret>, query: Query) -> Result<Self, String> {
         let connector = HttpsConnectorBuilder::new()
-            .try_with_platform_verifier()
+            .with_provider_and_platform_verifier(crate::tls_client::provider())
             .map_err(|err| format!("cannot load the platform's root certificates ({err})"))?
             .https_or_http()
             .enable_http1()

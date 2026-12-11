@@ -168,7 +168,7 @@ fn tls_acceptor(tls: Tls<'_>) -> Option<tokio_rustls::TlsAcceptor> {
         Tls::None => return None,
         Tls::Mutual(server, client) => (server, Some(client)),
     };
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
         .expect("protocol versions");

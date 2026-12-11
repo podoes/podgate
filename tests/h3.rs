@@ -153,7 +153,7 @@ fn client_config(trusted: &[&TestCert]) -> quinn::ClientConfig {
         roots.add(cert.der.clone()).expect("trust the server");
     }
     let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(&[&rustls::version::TLS13])
     .expect("TLS 1.3")
@@ -519,7 +519,7 @@ async fn https_raw(addr: SocketAddr, sni: &str, trusted: &TestCert) -> String {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(trusted.der.clone()).expect("trust");
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("versions")
@@ -876,14 +876,14 @@ fn stalled_handshake(
         }
 
         fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-            rustls::crypto::ring::default_provider()
+            rustls::crypto::aws_lc_rs::default_provider()
                 .signature_verification_algorithms
                 .supported_schemes()
         }
     }
     std::thread::spawn(move || {
         let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("TLS 1.3")
@@ -1198,7 +1198,7 @@ async fn h3_zero_rtt_disabled() {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(fx.cert.der.clone()).expect("trust");
     let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(&[&rustls::version::TLS13])
     .expect("TLS 1.3")
@@ -1389,7 +1389,7 @@ async fn h3_hop_latency() {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(fx.cert.der.clone()).expect("trust the server");
     let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("versions")
@@ -1458,4 +1458,66 @@ async fn h3_hop_latency() {
         "h3 hop: median difference {:?}",
         h3_p50.saturating_sub(h2_p50)
     );
+}
+
+/// A QUIC client that offers only conventional key exchange groups.
+fn classical_endpoint(trusted: &[&TestCert]) -> quinn::Endpoint {
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in trusted {
+        roots.add(cert.der.clone()).expect("trust the server");
+    }
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.kx_groups.retain(|group| {
+        !matches!(
+            group.name(),
+            rustls::NamedGroup::X25519MLKEM768 | rustls::NamedGroup::secp256r1MLKEM768
+        )
+    });
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    tls.alpn_protocols = vec![b"h3".to_vec()];
+    let mut endpoint =
+        quinn::Endpoint::client("127.0.0.1:0".parse().expect("addr")).expect("client endpoint");
+    endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(
+        QuicClientConfig::try_from(tls).expect("QUIC client"),
+    )));
+    endpoint
+}
+
+#[tokio::test]
+async fn h3_obeys_tls_pq_mode() {
+    let upstream = Upstream::start("hello").await;
+    // The tenant's connection cap would close a second connection, so each case has its own node.
+    for (mode, classical, served) in [
+        ("prefer", false, true),
+        ("prefer", true, true),
+        ("require", false, true),
+        ("require", true, false),
+    ] {
+        let fx = Fixture::start(&[("TLS_PQ_MODE", mode)], &["a.test"]).await;
+        fx.push(
+            1,
+            &[app("a", &["a.test"], &[serving("r1", upstream.addr)])],
+            &["a.test"],
+        )
+        .await;
+        let endpoint = if classical {
+            classical_endpoint(&[&fx.cert])
+        } else {
+            endpoint(&[&fx.cert])
+        };
+        let connected = Client::over(&endpoint, fx.quic, "a.test").await;
+        let what = format!("{mode}, classical client: {classical}");
+        match (connected, served) {
+            (Ok(mut client), true) => {
+                assert_eq!(client.get("a.test", "/").await.status, 200, "{what}");
+            }
+            (Err(_), false) => {}
+            (Ok(_), false) => panic!("{what}: served, but the hybrid group is required"),
+            (Err(err), true) => panic!("{what}: refused: {err}"),
+        }
+    }
 }

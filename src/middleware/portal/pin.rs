@@ -12,9 +12,9 @@ use std::fmt;
 use std::sync::{Mutex, PoisonError, Weak};
 
 use arc_swap::ArcSwap;
+use aws_lc_rs::digest::{SHA256, digest};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ring::digest::{SHA256, digest};
 use serde_json::Value;
 use thiserror::Error;
 

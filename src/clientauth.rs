@@ -42,7 +42,7 @@ use pingora::listeners::PreTlsProcess;
 use pingora::protocols::l4::stream::Stream;
 use pingora::proxy::Session;
 use rustls::client::danger::HandshakeSignatureValid;
-use rustls::crypto::{WebPkiSupportedAlgorithms, ring};
+use rustls::crypto::WebPkiSupportedAlgorithms;
 use rustls::pki_types::{CertificateDer, UnixTime, pem::PemObject};
 use rustls::server::WebPkiClientVerifier;
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
@@ -287,7 +287,7 @@ fn verifier_of(pem: &str) -> Result<Arc<dyn ClientCertVerifier>, String> {
     if roots.is_empty() {
         return Err("holds no certificate".into());
     }
-    WebPkiClientVerifier::builder_with_provider(Arc::new(roots), Arc::new(ring::default_provider()))
+    WebPkiClientVerifier::builder_with_provider(Arc::new(roots), crate::crypto::provider())
         .build()
         .map_err(|err| err.to_string())
 }
@@ -441,7 +441,7 @@ pub(crate) struct HandshakeVerifier {
 impl HandshakeVerifier {
     pub(crate) fn new() -> Self {
         Self {
-            algorithms: ring::default_provider().signature_verification_algorithms,
+            algorithms: crate::crypto::provider().signature_verification_algorithms,
         }
     }
 }

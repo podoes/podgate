@@ -73,6 +73,15 @@ fn secret_lines(pem: &str) -> Vec<String> {
         .collect()
 }
 
+/// Reads `pipe` to its end on a thread and returns what it held.
+fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
 #[tokio::test]
 async fn federation_credentials_never_logged() {
     let dir = Dir::new();
@@ -123,19 +132,19 @@ async fn federation_credentials_never_logged() {
         .stdout(Stdio::piped())
         .spawn()
         .expect("spawn the hub");
+    // At `trace` the hub writes more than a pipe holds (rustls dumps each handshake message), so
+    // both pipes are read as it runs: a full pipe would block it before it listens.
+    let stderr_log = drain(child.stderr.take().unwrap());
+    let stdout_log = drain(child.stdout.take().unwrap());
     let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let op = client_config(&pki, &dir, "op");
     let up = std::time::Instant::now();
     while tokio::net::TcpStream::connect(addr).await.is_err() {
         if let Some(status) = child.try_wait().unwrap() {
-            let mut stderr = String::new();
-            child
-                .stderr
-                .take()
-                .unwrap()
-                .read_to_string(&mut stderr)
-                .unwrap();
-            panic!("the hub exited early ({status}): {stderr}");
+            panic!(
+                "the hub exited early ({status}): {}",
+                stderr_log.join().unwrap()
+            );
         }
         assert!(up.elapsed() < DEADLINE, "the hub never listened");
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -161,20 +170,8 @@ async fn federation_credentials_never_logged() {
         &get(addr, &op, "/v1/catalog").await.body,
     ));
     child.kill().unwrap();
-    let mut stderr = String::new();
-    child
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut stderr)
-        .unwrap();
-    let mut stdout = String::new();
-    child
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_string(&mut stdout)
-        .unwrap();
+    let stderr = stderr_log.join().unwrap();
+    let stdout = stdout_log.join().unwrap();
     child.wait().unwrap();
     assert!(stderr.contains("hub ready"), "the hub logged: {stderr}");
     for secret in &secrets {
