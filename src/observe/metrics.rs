@@ -90,6 +90,7 @@ pub fn render(
     crate::l4::udp::render(&mut out);
     out.push_str(&crate::middleware::oidc::render(&live));
     out.push_str(&crate::middleware::ai_token_limit::render(&live));
+    out.push_str(&crate::middleware::waf::render(&live));
     crate::h3::render(&mut out);
     export::render(&mut out);
     table.metrics().render(&mut out, &live);

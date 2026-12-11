@@ -74,6 +74,8 @@ pub struct Pending {
     /// Why podgate refused or failed the request, when a stage knows better than the status does
     /// (`rate_limited`, `circuit_open`, `auth_failed`, ...). Set it where the refusal is made.
     pub reason: Option<&'static str>,
+    /// The ids of the rules a `waf` stage matched, comma separated (the `waf_rules` field).
+    pub waf_rules: Option<Box<str>>,
 }
 
 impl Default for Pending {
@@ -93,6 +95,7 @@ impl Pending {
             upstream_responded: false,
             retry_attempts: 0,
             reason: None,
+            waf_rules: None,
         }
     }
 
@@ -193,6 +196,7 @@ pub struct Record {
     reason: Option<&'static str>,
     user_agent: Option<Box<str>>,
     referer: Option<Box<str>>,
+    waf_rules: Option<Box<str>>,
     request_headers: Vec<(Box<str>, Box<str>)>,
     response_headers: Vec<(Box<str>, Box<str>)>,
     truncated: Vec<&'static str>,
@@ -200,11 +204,11 @@ pub struct Record {
     trace: Option<Ids>,
 }
 
-// 512: it is queued behind two `Arc`s, so the size is paid once per logged request. The strings
-// are `Box<str>` (16 each, 14 of them with the optional ones), three `Vec`s (24 each), the
+// 528: it is queued behind two `Arc`s, so the size is paid once per logged request. The strings
+// are `Box<str>` (16 each, 15 of them with the optional ones), three `Vec`s (24 each), the
 // socket address (32), the times and durations, the client address (17) and the trace ids.
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<Record>() == 512);
+const _: () = assert!(std::mem::size_of::<Record>() == 528);
 
 /// Cuts `value` to [`FIELD_MAX`] bytes at a character boundary; the flag says it was cut.
 fn clip(value: &str) -> (&str, bool) {
@@ -395,6 +399,7 @@ impl Record {
         let server_name = name(Field::Sni, sni::server_name(session));
         let user_agent = name(Field::UserAgent, header(request, "user-agent"));
         let referer = name(Field::Referer, header(request, "referer"));
+        let waf_rules = name(Field::WafRules, ctx.access.waf_rules.as_deref());
         let tokens = match (app, router) {
             (Some(app), Some(router)) => Credentials::of(app, router.chain()),
             _ => Credentials::default(),
@@ -463,6 +468,7 @@ impl Record {
             reason: reason(status, origin, ctx),
             user_agent,
             referer,
+            waf_rules,
             request_headers,
             response_headers,
             truncated: copy.truncated,
@@ -535,6 +541,7 @@ impl Record {
             reason: None,
             user_agent: None,
             referer: None,
+            waf_rules: None,
             request_headers: Vec::new(),
             response_headers: Vec::new(),
             truncated: Vec::new(),

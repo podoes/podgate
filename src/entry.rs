@@ -284,6 +284,7 @@ pub struct CompileContext {
     spiffe: crate::spiffe::Spiffe,
     plugins: crate::middleware::plugin::Plugins,
     content_classifiers: crate::middleware::content_guard::Classifiers,
+    waf_rulesets: crate::middleware::waf::Rulesets,
     portal: Arc<crate::middleware::portal::pin::Grants>,
 }
 
@@ -317,6 +318,7 @@ impl CompileContext {
             spiffe: crate::spiffe::Spiffe::default(),
             plugins: crate::middleware::plugin::Plugins::default(),
             content_classifiers: crate::middleware::content_guard::Classifiers::default(),
+            waf_rulesets: crate::middleware::waf::Rulesets::default(),
             portal: Arc::default(),
         }
     }
@@ -508,6 +510,20 @@ impl CompileContext {
     #[must_use]
     pub fn content_classifiers(&self) -> &crate::middleware::content_guard::Classifiers {
         &self.content_classifiers
+    }
+
+    /// The rule sets a `waf` middleware may name (`WAF_RULESETS_FILE`). Only the operator calls
+    /// this; a snapshot names a rule set and never a path.
+    #[must_use]
+    pub fn with_waf_rulesets(mut self, rulesets: crate::middleware::waf::Rulesets) -> Self {
+        self.waf_rulesets = rulesets;
+        self
+    }
+
+    /// The rule sets the compiler checks `waf` middlewares against.
+    #[must_use]
+    pub fn waf_rulesets(&self) -> &crate::middleware::waf::Rulesets {
+        &self.waf_rulesets
     }
 
     /// The apps that may declare a `portal` middleware, with the pin of each one's login

@@ -422,10 +422,6 @@ spec:
                         - body
                       max_concurrent:
                         minimum: 0
-                      mode:
-                        enum:
-                        - gateway
-                        - client
                       timeout_ms:
                         minimum: 0
                       type:
@@ -656,6 +652,15 @@ spec:
                     required:
                     - type
                     - regexes
+                  - properties:
+                      max_body_bytes:
+                        minimum: 0
+                      type:
+                        enum:
+                        - waf
+                    required:
+                    - type
+                    - ruleset
                   - properties:
                       fuel:
                         minimum: 0
@@ -1024,6 +1029,9 @@ spec:
                       minimum: 0
                       nullable: true
                       type: integer
+                    inspect_body:
+                      description: Hold the request body and give it to the rules. Default `true`.
+                      type: boolean
                     ip_strategy:
                       properties:
                         depth:
@@ -1213,11 +1221,7 @@ spec:
                       minimum: 0
                       type: integer
                     mode:
-                      description: '`gateway` or `client`.'
-                      enum:
-                      - gateway
-                      - client
-                      type: string
+                      x-kubernetes-preserve-unknown-fields: true
                     name:
                       description: Unique among the objects of this kind in the app.
                       minLength: 1
@@ -1488,6 +1492,9 @@ spec:
                         - action
                         type: object
                       type: array
+                    ruleset:
+                      description: 'The rule set to run: a name of `WAF_RULESETS_FILE` that lists this app''s tenant.'
+                      type: string
                     scheme:
                       description: 'The scheme to redirect to: `http` or `https`.'
                       type: string
@@ -1812,6 +1819,7 @@ spec:
                       - retry
                       - strip_prefix
                       - strip_prefix_regex
+                      - waf
                       - wasm
                       type: string
                     users:

@@ -194,7 +194,8 @@ pub struct Gateway {
     wake: Wake,
     outcomes: Outcomes,
     wasm: wasm::Executor,
-    basic_auth: middleware::basic_auth::Pool,
+    basic_auth: middleware::blocking_pool::BlockingPool,
+    waf: middleware::blocking_pool::BlockingPool,
     upstream_policy: UpstreamPolicy,
     entry_point: Arc<str>,
     entry: Arc<metrics::EntrySeries>,
@@ -238,7 +239,8 @@ impl Gateway {
             wake: Wake::default(),
             outcomes: Outcomes::new(),
             wasm: wasm::Executor::default(),
-            basic_auth: middleware::basic_auth::Pool::default(),
+            basic_auth: middleware::blocking_pool::BlockingPool::default(),
+            waf: middleware::blocking_pool::BlockingPool::default(),
             upstream_policy: UpstreamPolicy::builtin(),
             events: EventFeed::new(),
             backends: Backends::new(),
@@ -319,8 +321,15 @@ impl Gateway {
 
     /// Verifies `basic_auth` passwords through `pool`, the executor that bounds their workers.
     #[must_use]
-    pub fn with_basic_auth(mut self, pool: middleware::basic_auth::Pool) -> Self {
+    pub fn with_basic_auth(mut self, pool: middleware::blocking_pool::BlockingPool) -> Self {
         self.basic_auth = pool;
+        self
+    }
+
+    /// Evaluates `waf` rules through `pool`, the executor that bounds their workers.
+    #[must_use]
+    pub fn with_waf_pool(mut self, pool: middleware::blocking_pool::BlockingPool) -> Self {
+        self.waf = pool;
         self
     }
 
@@ -458,6 +467,7 @@ impl Gateway {
             capacity_refusal: &mut ctx.capacity_refusal,
             events: &self.events,
             hashing: &self.basic_auth,
+            waf_pool: &self.waf,
             auth: &self.auth_client,
             sessions: &self.mcp_sessions,
             audit: &self.mcp_audit,
@@ -466,6 +476,7 @@ impl Gateway {
             body_held: &mut ctx.body_held,
             body_copy: &mut ctx.body_copy,
             reason: &mut ctx.access.reason,
+            waf_rules: &mut ctx.access.waf_rules,
             router: router.name(),
             claims: None,
         };

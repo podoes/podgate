@@ -79,6 +79,7 @@ mod mw_plugin_yaegi;
 mod mw_redirect;
 mod mw_retry;
 mod mw_rewrite;
+mod mw_waf;
 mod ocsp;
 mod otlp_logs;
 mod otlp_metrics;

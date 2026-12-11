@@ -14,7 +14,7 @@
 //!
 //! - Cost caps at compile: bcrypt cost at most 14, argon2 memory at most 64 MiB, time and
 //!   parallelism at most 4.
-//! - A [`Pool`] runs every verification on the blocking pool behind a permit. A tenant may hold
+//! - A [`BlockingPool`] runs every verification on the blocking pool behind a permit. A tenant may hold
 //!   at most half of the permits, so one tenant's flood cannot take them all, and a verification
 //!   waits at most one second for a permit before the request answers `503` with
 //!   `retry-after: 1`.
@@ -33,7 +33,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::ops::Deref;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -49,10 +48,10 @@ use pingora::http::ResponseHeader;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use super::blocking_pool::{BlockingPool, Refused};
 use super::{CompileCx, Flow, Kind, RequestCx, Stage, headers, state};
-use crate::budget::{BufferGuard, TenantBudget};
+use crate::budget::TenantBudget;
 use crate::compile::Invalid;
 use crate::error::AppError;
 use crate::table::CompiledApp;
@@ -229,144 +228,28 @@ fn argon2_entry(user: &str, hash: &str) -> Result<Entry, String> {
     })
 }
 
-/// The bounded executor of password verifications, shared by every `basic_auth` middleware.
-/// Cheap to clone; every clone shares the permits.
-#[derive(Debug, Clone)]
-pub struct Pool {
-    inner: Arc<PoolInner>,
-}
-
-#[derive(Debug)]
-struct PoolInner {
-    permits: Arc<Semaphore>,
-    /// Most permits one tenant may hold at once.
-    per_tenant: usize,
-    wait: Duration,
-    holding: Mutex<HashMap<Box<str>, usize>>,
-    runs: AtomicU64,
-}
-
-/// What one verification holds: the tenant's share, a worker permit and the tenant's memory
-/// charge. It moves into the blocking closure, so it is freed when the hashing ends, not when
-/// the client goes away.
-#[derive(Debug)]
-struct Run {
-    pool: Arc<PoolInner>,
-    tenant: Box<str>,
-    _permit: Option<OwnedSemaphorePermit>,
-    _memory: Option<BufferGuard>,
-}
-
-impl Drop for Run {
-    fn drop(&mut self) {
-        let mut holding = self
-            .pool
-            .holding
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = holding.get_mut(&self.tenant) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                holding.remove(&self.tenant);
-            }
-        }
-    }
-}
-
-impl Pool {
-    /// A pool of `max` workers; a verification waits at most `wait` for one.
-    #[must_use]
-    pub fn new(max: usize, wait: Duration) -> Self {
-        let max = max.max(1);
-        Self {
-            inner: Arc::new(PoolInner {
-                permits: Arc::new(Semaphore::new(max)),
-                per_tenant: (max / 2).max(1),
-                wait,
-                holding: Mutex::new(HashMap::new()),
-                runs: AtomicU64::new(0),
-            }),
-        }
-    }
-
-    /// Verifications started since the process began.
-    #[must_use]
-    pub fn runs(&self) -> u64 {
-        self.inner.runs.load(Ordering::Relaxed)
-    }
-
-    /// Takes the tenant's share, a worker and the memory charge, in that order, so a request
-    /// that cannot be served holds nothing while it waits.
-    async fn admit(
-        &self,
-        tenant: &str,
-        budget: Option<&Arc<TenantBudget>>,
-        memory: u64,
-    ) -> Result<Run, AppError> {
-        {
-            let mut holding = self
-                .inner
-                .holding
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let count = holding.get(tenant).copied().unwrap_or(0);
-            if count >= self.inner.per_tenant {
-                return Err(AppError::AuthBusy);
-            }
-            holding.insert(tenant.into(), count + 1);
-        }
-        let mut run = Run {
-            pool: Arc::clone(&self.inner),
-            tenant: tenant.into(),
-            _permit: None,
-            _memory: None,
-        };
-        let permit = tokio::time::timeout(
-            self.inner.wait,
-            Arc::clone(&self.inner.permits).acquire_owned(),
-        )
+/// Runs `entry.matches(password)` on the blocking pool under an admitted run.
+async fn verify(
+    pool: &BlockingPool,
+    tenant: &str,
+    budget: Option<&Arc<TenantBudget>>,
+    entry: Arc<Entry>,
+    password: String,
+) -> Result<bool, AppError> {
+    let run = pool
+        .admit(tenant, budget, entry.memory)
         .await
-        .map_err(|_| AppError::AuthBusy)?
-        .map_err(|_| AppError::AuthBusy)?;
-        run._permit = Some(permit);
-        if memory > 0
-            && let Some(budget) = budget
-        {
-            run._memory = Some(budget.charge(memory).ok_or(if budget.fits_at_all(memory) {
-                AppError::AuthBusy
-            } else {
-                AppError::AuthOverBudget
-            })?);
-        }
-        Ok(run)
-    }
-
-    /// Runs `entry.matches(password)` on the blocking pool under an admitted [`Run`].
-    async fn verify(
-        &self,
-        tenant: &str,
-        budget: Option<&Arc<TenantBudget>>,
-        entry: Arc<Entry>,
-        password: String,
-    ) -> Result<bool, AppError> {
-        let run = self.admit(tenant, budget, entry.memory).await?;
-        self.inner.runs.fetch_add(1, Ordering::Relaxed);
-        tokio::task::spawn_blocking(move || {
-            let _run = run;
-            entry.matches(&password)
-        })
-        .await
-        .map_err(|_| AppError::Internal(anyhow::anyhow!("password verification task failed")))
-    }
-}
-
-impl Default for Pool {
-    fn default() -> Self {
-        Self::new(
-            std::thread::available_parallelism().map_or(1, usize::from),
-            Duration::from_secs(1),
-        )
-    }
+        .map_err(|refused| match refused {
+            Refused::Busy => AppError::AuthBusy,
+            Refused::OverBudget => AppError::AuthOverBudget,
+        })?;
+    pool.started();
+    tokio::task::spawn_blocking(move || {
+        let _run = run;
+        entry.matches(&password)
+    })
+    .await
+    .map_err(|_| AppError::Internal(anyhow::anyhow!("password verification task failed")))
 }
 
 type Digest = [u8; 32];
@@ -460,7 +343,7 @@ enum Verdict {
 
 /// Who is asking, for the pool and the failure counter.
 struct Who<'a> {
-    pool: &'a Pool,
+    pool: &'a BlockingPool,
     tenant: &'a str,
     budget: Option<&'a Arc<TenantBudget>>,
     source: Option<IpAddr>,
@@ -676,10 +559,7 @@ impl BasicAuth {
         }
         let known = self.users.get(user.as_str());
         let entry = Arc::clone(known.unwrap_or(&self.dummy));
-        let matched = who
-            .pool
-            .verify(who.tenant, who.budget, entry, password)
-            .await?;
+        let matched = verify(who.pool, who.tenant, who.budget, entry, password).await?;
         let now = Instant::now();
         if matched && known.is_some() {
             if let Some(key) = key {
@@ -714,12 +594,12 @@ impl BasicAuth {
 }
 
 /// An htpasswd file checked outside the middleware chain, for the dashboard. It is a
-/// `basic_auth` middleware with the same hashes, cost caps, [`Pool`] bound, cache and failed
+/// `basic_auth` middleware with the same hashes, cost caps, [`BlockingPool`] bound, cache and failed
 /// attempt delay, so the two cannot drift apart.
 #[derive(Debug)]
 pub struct Htpasswd {
     auth: BasicAuth,
-    pool: Pool,
+    pool: BlockingPool,
 }
 
 impl Htpasswd {
@@ -730,7 +610,7 @@ impl Htpasswd {
     ///
     /// The reason the entries are refused: no user, a weak or malformed hash, a cost over the
     /// cap. It never repeats a hash.
-    pub fn parse(text: &str, realm: &str, pool: Pool) -> Result<Self, String> {
+    pub fn parse(text: &str, realm: &str, pool: BlockingPool) -> Result<Self, String> {
         let users = text
             .lines()
             .map(str::trim)
@@ -912,7 +792,7 @@ mod test {
         format!("Basic {}", STANDARD.encode(format!("{user}:{password}"))).into_bytes()
     }
 
-    fn who(pool: &Pool) -> Who<'_> {
+    fn who(pool: &BlockingPool) -> Who<'_> {
         Who {
             pool,
             tenant: "t",
@@ -925,7 +805,7 @@ mod test {
     async fn basic_auth_accepts_bcrypt() {
         let auth = compile(&json!({ "users": [format!("alice:{}", bcrypt_hash("s3cret"))] }))
             .expect("compile");
-        let pool = Pool::default();
+        let pool = BlockingPool::default();
         let ok = auth
             .authenticate(&who(&pool), Some(&header("alice", "s3cret")))
             .await
@@ -942,7 +822,7 @@ mod test {
     async fn basic_auth_accepts_argon2() {
         let auth = compile(&json!({ "users": [format!("bob:{}", argon2_hash("hunter2", 64))] }))
             .expect("compile");
-        let pool = Pool::default();
+        let pool = BlockingPool::default();
         let ok = auth
             .authenticate(&who(&pool), Some(&header("bob", "hunter2")))
             .await
@@ -959,7 +839,7 @@ mod test {
     async fn basic_auth_unknown_user_runs_dummy_hash() {
         let auth = compile(&json!({ "users": [format!("alice:{}", bcrypt_hash("s3cret"))] }))
             .expect("compile");
-        let pool = Pool::default();
+        let pool = BlockingPool::default();
         let before = pool.runs();
         let verdict = auth
             .authenticate(&who(&pool), Some(&header("mallory", "anything")))
@@ -984,7 +864,7 @@ mod test {
     async fn basic_auth_no_hash_for_absent_or_malformed_header() {
         let auth = compile(&json!({ "users": [format!("alice:{}", bcrypt_hash("s3cret"))] }))
             .expect("compile");
-        let pool = Pool::default();
+        let pool = BlockingPool::default();
         for header in [
             None,
             Some(&b"Bearer abc"[..]),
@@ -1004,7 +884,7 @@ mod test {
     async fn basic_auth_positive_result_is_cached() {
         let auth = compile(&json!({ "users": [format!("alice:{}", bcrypt_hash("s3cret"))] }))
             .expect("compile");
-        let pool = Pool::default();
+        let pool = BlockingPool::default();
         for _ in 0..3 {
             let verdict = auth
                 .authenticate(&who(&pool), Some(&header("alice", "s3cret")))
@@ -1019,7 +899,7 @@ mod test {
     async fn basic_auth_over_budget_argon2_is_refused() {
         let auth = compile(&json!({ "users": [format!("bob:{}", argon2_hash("hunter2", 64))] }))
             .expect("compile");
-        let pool = Pool::default();
+        let pool = BlockingPool::default();
         let budgets = crate::budget::Budgets::new();
         let tenant = budgets.tenant(
             "t",
@@ -1047,7 +927,7 @@ mod test {
     async fn basic_auth_budget_full_but_hash_fits_is_busy() {
         let auth = compile(&json!({ "users": [format!("bob:{}", argon2_hash("hunter2", 64))] }))
             .expect("compile");
-        let pool = Pool::default();
+        let pool = BlockingPool::default();
         let budgets = crate::budget::Budgets::new();
         let tenant = budgets.tenant(
             "t",

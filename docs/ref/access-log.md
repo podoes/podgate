@@ -39,11 +39,11 @@ Unknown settings, bad actions, ranges or percentages are `422` `invalid_access_l
 
 Default fields, in this order: `time` (RFC 3339 UTC, milliseconds), `request_id`, `entry_point`, `tenant`, `app`, `router`, `service`, `revision`, `server` (upstream address), `method`, `host`, `path` (never the query), `proto` (`HTTP/1.1`, `HTTP/2.0`), `status`, `bytes_in`, `bytes_out` (body bytes), `duration_ms`, `upstream_duration_ms` (from the connection to the end of the upstream's response body; `null` when no upstream was used), `client_ip`, `tls_version`, `sni`, `retry_attempts`, `origin`, `reason`. A value a request does not have is `null` (a request that matched no router has no `tenant`).
 
-Optional fields, written only when named `keep` or `redact`: `query`, `user_agent`, `referer`. Headers go under `request_headers` and `response_headers` (names lowercase, repeated headers joined with `, `, at most 64 each). `truncated` lists the fields that were cut.
+Optional fields, written only when named `keep` or `redact`: `query`, `user_agent`, `referer`, `waf_rules` (the ids of the rules a `waf` middleware matched, comma separated, at most 32; `null` for a request none matched; see `docs/ref/mw-waf.md`). Headers go under `request_headers` and `response_headers` (names lowercase, repeated headers joined with `, `, at most 64 each). `truncated` lists the fields that were cut.
 
 - `client_ip` is the address podgate resolved behind trusted proxies (`docs/ref/client-ip.md`), never a header an untrusted peer sent.
 - `entry_point` is the name of the entry point the request arrived on (`Ctx.entry_point`).
-- `origin` is `upstream` when an upstream answered, else `podgate`. `reason` says why podgate itself refused or failed the request: a stage notes it (`ctx.access.reason`, `ctx.access.refused(&err)`), else it is derived from how far the request got: `bad_request`, `misdirected`, `client_cert_required`, `no_route`, `no_upstream`, `no_healthy_upstream`, `over_budget`, `backend_saturated`, `wake_timeout`, `filter_busy`, `middleware`, `upstream_unavailable`, `no_response` (the client left before an answer). Middlewares that refuse for their own reason set it: `rate_limited`, `circuit_open`, `auth_failed`.
+- `origin` is `upstream` when an upstream answered, else `podgate`. `reason` says why podgate itself refused or failed the request: a stage notes it (`ctx.access.reason`, `ctx.access.refused(&err)`), else it is derived from how far the request got: `bad_request`, `misdirected`, `client_cert_required`, `no_route`, `no_upstream`, `no_healthy_upstream`, `over_budget`, `backend_saturated`, `wake_timeout`, `filter_busy`, `middleware`, `upstream_unavailable`, `no_response` (the client left before an answer). Middlewares that refuse for their own reason set it: `rate_limited`, `circuit_open`, `auth_failed`, `waf_blocked`.
 - `request_id` is the `X-Request-Id` a **trusted** peer sent (a short string of visible ASCII), else a generated id. An untrusted client never picks it, so it cannot choose whether sampling logs it.
 - `retry_attempts` counts retries the retry middleware made.
 
@@ -97,6 +97,7 @@ A record is built from the same copy as the line, after the snapshot's filters a
 |`client_ip`|`client.address`|
 |`tls_version`, `sni`|`tls.protocol.version` (`1.3`), `tls.client.server_name`|
 |`retry_attempts`, `origin`, `reason`|`podgate.retry_attempts` (integer), `podgate.origin`, `podgate.reason`|
+|`waf_rules`|`podgate.waf.rules`|
 |`user_agent`, `referer`|`user_agent.original`, `http.request.header.referer` (a list of one)|
 |`request_headers`, `response_headers`|`http.request.header.<name>`, `http.response.header.<name>`: a list of one string, repeated headers joined with `, ` as in the line.|
 |`truncated`|`podgate.truncated`, a list of field names|

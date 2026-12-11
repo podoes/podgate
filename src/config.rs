@@ -91,6 +91,8 @@ const _: () =
 /// | `WASM_MAX_CONCURRENT` | available cores, at most 256 | WASM filter runs at once, 1..=256. |
 /// | `WASM_QUEUE_TIMEOUT_MS` | `1000` | How long a filter run waits for a worker before `503`, 1..=60000. |
 /// | `BASIC_AUTH_MAX_CONCURRENT` | available cores, at most 256 | `basic_auth` password verifications at once, 1..=256; one tenant may hold half of them. |
+/// | `WAF_MAX_CONCURRENT` | available cores, at most 256 | `waf` rule evaluations at once, 1..=256; one tenant may hold half of them; a request waits at most a second for one and is then answered `503`. |
+/// | `WAF_RULESETS_FILE` | unset | JSON file with the rule sets `waf` middlewares may name, `{"<name>": {"conf": "/etc/podgate/waf/crs/main.conf", "tenants": ["<tenant id>"]}}`, at most 64, each `conf` a ModSecurity configuration (SecLang) loaded once at startup by a pure Rust engine; a bad entry or a configuration that does not load stops startup and the reason names the entry. The paranoia level and the rule exclusions are the operator's, in the `conf`. Never part of a snapshot, which names a rule set and only one that lists the app's tenant. Unset: no `waf` can name a rule set. Reference: `docs/ref/mw-waf.md`. |
 /// | `HEALTH_MAX_CONCURRENT` | `64` | Active health probes in flight at once across all tenants, 1..=4096. |
 /// | `CATCH_ALL_TENANTS` | unset | Comma-separated tenant ids allowed catch-all routers on shared entry points. |
 /// | `PORTAL_APPS` | unset | Comma-separated `tenant/app=<issuer>\|<source>\|<audience>` entries: the apps that may declare a `portal` middleware (the developer portal, `docs/ref/portal.md`), each with the pin of the login stage the portal may stand behind. `<source>` is `jwks:<url>` (a `jwt_auth` with exactly that `jwks_uri`), `keys:<64 hex digits>` (a `jwt_auth` with exactly those inline keys) or `oidc` (an `oidc` stage of that issuer); `<audience>` is the one audience the login accepts (`jwt_auth` `audiences` exactly that one, `oidc` `client_id` equal to it). A snapshot whose login does not match the pin exactly is refused. List only apps whose login you control. The pin lives only here: never in a snapshot, an answer, a log or an error. A malformed entry stops startup. Unset: no app may declare a portal. |
@@ -168,6 +170,8 @@ pub struct Config {
     /// may hold at most half of them; a verification that finds none free within a second
     /// answers `503` with `retry-after`.
     pub basic_auth_max_concurrent: NonZeroUsize,
+    /// Rule evaluations of `waf` middlewares at once; one tenant may hold half.
+    pub waf_max_concurrent: NonZeroUsize,
     /// Active health probes that may run at once, across all tenants: the cap that bounds how
     /// many connections a tenant that declares many servers can make podgate open.
     pub health_max_concurrent: NonZeroUsize,
@@ -247,6 +251,9 @@ pub struct Config {
     /// File with the classifiers `content_guard` middlewares may name. Absent: none. Read once at
     /// startup by [`Config::content_classifiers`].
     pub content_classifiers_file: Option<PathBuf>,
+    /// File with the rule sets `waf` middlewares may name. Absent: none. Read once at startup by
+    /// [`Config::waf_rulesets`].
+    pub waf_rulesets_file: Option<PathBuf>,
     /// File-system operations static services run at once, across all tenants.
     pub static_max_concurrent_reads: NonZeroUsize,
     /// Percent of a tenant's `max_buffer_bytes` its response cache may hold at most
@@ -275,6 +282,7 @@ impl Default for Config {
             wasm_max_concurrent: default_workers(),
             wasm_queue_timeout_ms: NonZeroU16::MIN.saturating_add(999),
             basic_auth_max_concurrent: default_workers(),
+            waf_max_concurrent: default_workers(),
             health_max_concurrent: NonZeroUsize::MIN
                 .saturating_add(health::DEFAULT_MAX_CONCURRENT - 1),
             node_name: None,
@@ -304,6 +312,7 @@ impl Default for Config {
             plugins_file: None,
             plugins_cgroup_root: None,
             content_classifiers_file: None,
+            waf_rulesets_file: None,
             static_max_concurrent_reads: default_static_reads(),
             cache_tenant_max_percent: crate::cache::DEFAULT_TENANT_MAX_PERCENT,
             upstream_pool_size: DEFAULT_UPSTREAM_POOL,
@@ -521,6 +530,25 @@ impl Config {
             None => Ok(Classifiers::default()),
             Some(path) => Classifiers::load(path).map_err(|err| ConfigError {
                 var: "CONTENT_CLASSIFIERS_FILE",
+                reason: format!("{}: {err}", path.display()).into(),
+            }),
+        }
+    }
+
+    /// Loads the WAF rule sets: the file named by `WAF_RULESETS_FILE`, or none when it is unset.
+    /// Every configuration the file names is loaded, so a rule the engine cannot read stops
+    /// startup here.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] for `WAF_RULESETS_FILE` when the file cannot be read, an entry is invalid
+    /// or a configuration does not load (the reason names the entry).
+    pub fn waf_rulesets(&self) -> Result<crate::middleware::waf::Rulesets, ConfigError> {
+        use crate::middleware::waf::Rulesets;
+        match &self.waf_rulesets_file {
+            None => Ok(Rulesets::default()),
+            Some(path) => Rulesets::load(path).map_err(|err| ConfigError {
+                var: "WAF_RULESETS_FILE",
                 reason: format!("{}: {err}", path.display()).into(),
             }),
         }
@@ -765,6 +793,20 @@ impl Config {
             }
             config.basic_auth_max_concurrent = workers;
         }
+        if let Some(raw) = lookup("WAF_MAX_CONCURRENT") {
+            let workers: NonZeroUsize = raw.trim().parse().map_err(|err| ConfigError {
+                var: "WAF_MAX_CONCURRENT",
+                reason: format!("{raw:?} is not a whole number in 1..={WASM_WORKERS_MAX} ({err})")
+                    .into(),
+            })?;
+            if workers.get() > WASM_WORKERS_MAX {
+                return Err(ConfigError {
+                    var: "WAF_MAX_CONCURRENT",
+                    reason: format!("{workers} is outside 1..={WASM_WORKERS_MAX}").into(),
+                });
+            }
+            config.waf_max_concurrent = workers;
+        }
         if let Some(raw) = lookup("HEALTH_MAX_CONCURRENT") {
             let probes: NonZeroUsize = raw.trim().parse().map_err(|err| ConfigError {
                 var: "HEALTH_MAX_CONCURRENT",
@@ -897,6 +939,7 @@ impl Config {
         config.plugins_file = non_empty("PLUGINS_FILE")?.map(PathBuf::from);
         config.plugins_cgroup_root = non_empty("PLUGINS_CGROUP_ROOT")?.map(PathBuf::from);
         config.content_classifiers_file = non_empty("CONTENT_CLASSIFIERS_FILE")?.map(PathBuf::from);
+        config.waf_rulesets_file = non_empty("WAF_RULESETS_FILE")?.map(PathBuf::from);
         config.dns = resolve::Settings::from_lookup(&lookup)?;
         if let Some(list) = lookup("CATCH_ALL_TENANTS") {
             config.catch_all_tenants = list
@@ -955,6 +998,8 @@ mod test {
             ("WASM_MAX_CONCURRENT", "2"),
             ("WASM_QUEUE_TIMEOUT_MS", "250"),
             ("BASIC_AUTH_MAX_CONCURRENT", "3"),
+            ("WAF_MAX_CONCURRENT", "5"),
+            ("WAF_RULESETS_FILE", "/etc/podgate/waf-rulesets.json"),
             ("HEALTH_MAX_CONCURRENT", "8"),
             ("STATIC_MAX_CONCURRENT_READS", "5"),
             ("UPSTREAM_POOL_SIZE", "64"),
@@ -1018,6 +1063,7 @@ mod test {
                 wasm_max_concurrent: NonZeroUsize::new(2).expect("2 is not zero"),
                 wasm_queue_timeout_ms: NonZeroU16::new(250).expect("250 is not zero"),
                 basic_auth_max_concurrent: NonZeroUsize::new(3).expect("3 is not zero"),
+                waf_max_concurrent: NonZeroUsize::new(5).expect("5 is not zero"),
                 health_max_concurrent: NonZeroUsize::new(8).expect("8 is not zero"),
                 static_max_concurrent_reads: NonZeroUsize::new(5).expect("5 is not zero"),
                 upstream_pool_size: NonZeroUsize::new(64).expect("64 is not zero"),
@@ -1041,6 +1087,7 @@ mod test {
                 content_classifiers_file: Some(PathBuf::from(
                     "/etc/podgate/content-classifiers.json"
                 )),
+                waf_rulesets_file: Some(PathBuf::from("/etc/podgate/waf-rulesets.json")),
                 node_name: Some("n1".into()),
                 acme_ca_file: Some(PathBuf::from("/etc/acme-root.pem")),
                 acme_dns_zones: vec!["example.com".into(), "sub.example.org".into()],
@@ -1095,6 +1142,8 @@ mod test {
             ("WASM_QUEUE_TIMEOUT_MS", "60001"),
             ("BASIC_AUTH_MAX_CONCURRENT", "0"),
             ("BASIC_AUTH_MAX_CONCURRENT", "257"),
+            ("WAF_MAX_CONCURRENT", "0"),
+            ("WAF_MAX_CONCURRENT", "257"),
             ("HEALTH_MAX_CONCURRENT", "0"),
             ("HEALTH_MAX_CONCURRENT", "4097"),
             ("HEALTH_MAX_CONCURRENT", "lots"),

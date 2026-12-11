@@ -44,6 +44,7 @@ pub mod add_prefix;
 pub mod ai_token_limit;
 pub mod api_key;
 pub mod basic_auth;
+pub mod blocking_pool;
 pub mod buffering;
 pub mod cache;
 mod challenge;
@@ -88,6 +89,7 @@ pub(crate) mod secret;
 pub mod state;
 pub mod strip_prefix;
 pub mod strip_prefix_regex;
+pub mod waf;
 pub mod wasm;
 
 /// What a request hook decided.
@@ -139,7 +141,9 @@ pub struct RequestCx<'a> {
     /// The event feed, for a hook that tells the control plane something happened.
     pub events: &'a EventFeed,
     /// The bounded pool for password verifications (`basic_auth`).
-    pub hashing: &'a basic_auth::Pool,
+    pub hashing: &'a blocking_pool::BlockingPool,
+    /// The bounded pool for rule evaluation (`waf`).
+    pub waf_pool: &'a blocking_pool::BlockingPool,
     /// Dials the auth service of a `forward_auth` stage.
     pub auth: &'a forward_auth::Client,
     /// The sessions of every `mcp_gateway` stage, bounded per tenant.
@@ -159,6 +163,8 @@ pub struct RequestCx<'a> {
     pub body_copy: &'a mut BodyCopy,
     /// Where a hook notes why it refuses the request, for the access log's `reason`.
     pub reason: &'a mut Option<&'static str>,
+    /// Where a hook notes the ids of the rules that matched, for the access log's `waf_rules`.
+    pub waf_rules: &'a mut Option<Box<str>>,
     /// The name of the router that matched, for a hook that tells an extension where it runs.
     pub router: &'a str,
     /// The claims a `jwt_auth` stage of the chain verified, for a stage that decides on them
@@ -1138,6 +1144,8 @@ kinds! {
 
     "ai_token_limit" => AiTokenLimit(ai_token_limit::AiTokenLimit),
 
+    "waf" => Waf(waf::Waf),
+
     "circuit_breaker" => CircuitBreaker(circuit_breaker::CircuitBreaker),
 
     "retry" => Retry(retry::Retry),
@@ -1180,6 +1188,8 @@ macro_rules! schemas {
 
 schemas! {
     "wasm" => wasm::Config,
+
+    "waf" => waf::Config,
 
     "add_prefix" => add_prefix::Config,
 

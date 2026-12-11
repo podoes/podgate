@@ -306,6 +306,25 @@ pub enum AppError {
     /// a second.
     #[error("token budget unavailable")]
     AiTokensUnavailable,
+    /// A `waf` rule set blocked the request: the status of the rule's intervention (`403` unless
+    /// it is outside `400..=599`). The body names no rule and no match.
+    #[error("request blocked")]
+    WafBlocked {
+        /// The status to answer with, within `400..=599`.
+        status: u16,
+    },
+    /// A `waf` in `block` mode could not hold the request body for inspection because it is over
+    /// `max_body_bytes`: `413`.
+    #[error("request body too large for inspection")]
+    WafBodyTooLarge,
+    /// A `waf` evaluation found no room (the pool is busy, or the tenant holds its share, or its
+    /// budget is full right now): `503`, retry in a second.
+    #[error("request inspection unavailable")]
+    WafBusy,
+    /// The body a `waf` must hold could never fit the tenant's buffer budget: `503`. Not a
+    /// capacity refusal: the deploy declared a body the tenant cannot pay for.
+    #[error("request inspection unavailable")]
+    WafOverBudget,
     /// Anything unexpected: `500`. The cause is logged, never sent to the client.
     #[error("internal error")]
     Internal(#[from] anyhow::Error),
@@ -363,12 +382,18 @@ impl AppError {
             | Self::InflightStoreUnavailable
             | Self::QuotaUnavailable
             | Self::AiTokensUnavailable
+            | Self::WafBusy
+            | Self::WafOverBudget
             | Self::AuthOverBudget => StatusCode::SERVICE_UNAVAILABLE,
             Self::RateLimited { .. }
             | Self::TooManyInFlight
             | Self::QuotaExceeded { .. }
             | Self::AiTokensExceeded { .. } => StatusCode::TOO_MANY_REQUESTS,
-            Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::PayloadTooLarge | Self::WafBodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::WafBlocked { status } => StatusCode::from_u16(*status)
+                .ok()
+                .filter(|status| (400..600).contains(&status.as_u16()))
+                .unwrap_or(StatusCode::FORBIDDEN),
             Self::ExpectationFailed => StatusCode::EXPECTATION_FAILED,
             Self::RequestTimeout => StatusCode::REQUEST_TIMEOUT,
             Self::HeadersTooLarge => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
@@ -407,6 +432,8 @@ impl AppError {
             | Self::PluginSaturated
             | Self::GuardSaturated
             | Self::AuthOverBudget
+            | Self::WafBusy
+            | Self::WafOverBudget
             | Self::OidcBusy => Some(1),
             Self::RateLimited { retry_after_secs }
             | Self::QuotaExceeded { retry_after_secs }
@@ -449,6 +476,7 @@ impl AppError {
                 | Self::IdpSaturated
                 | Self::PluginSaturated
                 | Self::GuardSaturated
+                | Self::WafBusy
                 | Self::OidcBusy
         ) || matches!(self, Self::Fastcgi(failure) if failure.is_capacity_refusal())
     }
@@ -492,6 +520,10 @@ impl AppError {
             Self::ContentBlocked(_) => "content_blocked",
             Self::UnsupportedMediaType | Self::UpstreamResponseUnscannable => "content_unscannable",
             Self::AuthOverBudget => "auth_over_budget",
+            Self::WafBlocked { .. } => "waf_blocked",
+            Self::WafBodyTooLarge => "waf_body_too_large",
+            Self::WafBusy => "waf_busy",
+            Self::WafOverBudget => "waf_over_budget",
             Self::JwtUnauthorized { reason } | Self::JwtForbidden { reason } => reason,
             Self::JwtUnavailable => "jwks_unavailable",
             Self::ApiKeyUnauthorized => "api_key_unauthorized",

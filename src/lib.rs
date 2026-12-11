@@ -160,6 +160,7 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
     let spiffe = config.spiffe()?;
     let plugins = config.plugins()?;
     let content_classifiers = config.content_classifiers()?;
+    let waf_rulesets = config.waf_rulesets()?;
     let (mcp_audit, mcp_audit_service) = match config.mcp_audit_sink()? {
         Some(sink) => {
             let queue = mcp_audit::Audit::queue();
@@ -181,6 +182,7 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
             .with_rate_limit_stores(rate_limit_stores.clone())
             .with_plugins(plugins.clone())
             .with_content_classifiers(content_classifiers)
+            .with_waf_rulesets(waf_rulesets)
             .with_portal(config.portal_apps.clone())
             .with_resolver(resolver.clone())
             .with_spiffe(spiffe.clone()),
@@ -244,8 +246,12 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
             config.wasm_max_concurrent.get(),
             config.wasm_queue_timeout(),
         ))
-        .with_basic_auth(middleware::basic_auth::Pool::new(
+        .with_basic_auth(middleware::blocking_pool::BlockingPool::new(
             config.basic_auth_max_concurrent.get(),
+            std::time::Duration::from_secs(1),
+        ))
+        .with_waf_pool(middleware::blocking_pool::BlockingPool::new(
+            config.waf_max_concurrent.get(),
             std::time::Duration::from_secs(1),
         ));
     let udp_sessions = l4::udp::Tenants::new();

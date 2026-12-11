@@ -5224,6 +5224,59 @@
       "title": "Config",
       "type": "object"
     },
+    "middleware.waf": {
+      "additionalProperties": false,
+      "description": "The configuration of a `waf` middleware.",
+      "properties": {
+        "inspect_body": {
+          "default": true,
+          "description": "Hold the request body and give it to the rules. Default `true`.",
+          "type": "boolean"
+        },
+        "max_body_bytes": {
+          "default": null,
+          "description": "The largest body that is inspected, 1 to 65536 (the request replay buffer). Default 65536.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mode": {
+          "description": "`block` (the default) or `detect`.",
+          "oneOf": [
+            {
+              "const": "block",
+              "description": "An intervention answers the request.",
+              "type": "string"
+            },
+            {
+              "const": "detect",
+              "description": "Nothing is blocked; matches are counted and logged.",
+              "type": "string"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "ruleset": {
+          "description": "The rule set to run: a name of `WAF_RULESETS_FILE` that lists this app's tenant.",
+          "type": "string"
+        },
+        "type": {
+          "const": "waf"
+        }
+      },
+      "required": [
+        "ruleset",
+        "name",
+        "type"
+      ],
+      "title": "Config",
+      "type": "object"
+    },
     "middleware.wasm": {
       "additionalProperties": false,
       "description": "The configuration of a `wasm` middleware.",
@@ -6822,6 +6875,7 @@
       "retry": "#/$defs/middleware.retry",
       "strip_prefix": "#/$defs/middleware.strip_prefix",
       "strip_prefix_regex": "#/$defs/middleware.strip_prefix_regex",
+      "waf": "#/$defs/middleware.waf",
       "wasm": "#/$defs/middleware.wasm"
     },
     "service": {

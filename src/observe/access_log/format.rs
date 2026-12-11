@@ -118,6 +118,7 @@ impl Record {
             Field::Reason => text(out, self.reason),
             Field::UserAgent => text(out, self.user_agent.as_deref()),
             Field::Referer => text(out, self.referer.as_deref()),
+            Field::WafRules => text(out, self.waf_rules.as_deref()),
         }
     }
 

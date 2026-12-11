@@ -126,6 +126,7 @@ fn key(field: Field) -> Option<&'static str> {
         Field::Reason => "podgate.reason",
         Field::UserAgent => "user_agent.original",
         Field::Referer => "http.request.header.referer",
+        Field::WafRules => "podgate.waf.rules",
     })
 }
 
@@ -202,6 +203,7 @@ fn value(record: &Record, field: Field, action: Action) -> Option<AnyValue> {
         Field::Reason => text(record.reason),
         Field::UserAgent => text(record.user_agent.as_deref()),
         Field::Referer => record.referer.as_deref().map(|referer| list([referer])),
+        Field::WafRules => text(record.waf_rules.as_deref()),
     }
 }
 

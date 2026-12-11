@@ -1191,6 +1191,8 @@ pub struct TableHandle {
     oidcs: Arc<middleware::oidc::Registry>,
     // Token counts of `ai_token_limit` middlewares; touched only by `swap`.
     ai_token_limits: Arc<middleware::ai_token_limit::Registry>,
+    // Counters of `waf` middlewares; touched only by `swap`.
+    wafs: Arc<middleware::waf::Registry>,
     // Health, catalogs and permits of `mcp_gateway` middlewares; touched only by `swap`.
     mcps: Arc<middleware::mcp::Registry>,
     // Series of entry points, routers and services, and the snapshot counters; touched by
@@ -1382,6 +1384,7 @@ impl TableHandle {
         self.jwt_auths.settle(&mut table.apps);
         self.oidcs.settle(&mut table.apps);
         self.ai_token_limits.settle(&mut table.apps);
+        self.wafs.settle(&mut table.apps);
         self.mcps.settle(&mut table.apps);
         self.metrics.settle(&mut table);
         let version = table.version;

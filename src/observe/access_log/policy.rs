@@ -90,11 +90,13 @@ pub enum Field {
     UserAgent,
     /// The `Referer` header. Optional.
     Referer,
+    /// The ids of the rules a `waf` middleware matched, comma separated. Optional.
+    WafRules,
 }
 
 impl Field {
     /// Every field, in the order a JSON line lists them.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Time,
         Self::RequestId,
         Self::EntryPoint,
@@ -122,6 +124,7 @@ impl Field {
         Self::Query,
         Self::UserAgent,
         Self::Referer,
+        Self::WafRules,
     ];
 
     /// The field's name in a line and in the configuration.
@@ -155,13 +158,17 @@ impl Field {
             Self::Query => "query",
             Self::UserAgent => "user_agent",
             Self::Referer => "referer",
+            Self::WafRules => "waf_rules",
         }
     }
 
     /// Whether the field is in the default set; the others are logged only when named.
     #[must_use]
     pub fn is_default(self) -> bool {
-        !matches!(self, Self::Query | Self::UserAgent | Self::Referer)
+        !matches!(
+            self,
+            Self::Query | Self::UserAgent | Self::Referer | Self::WafRules
+        )
     }
 
     fn parse(name: &str) -> Option<Self> {

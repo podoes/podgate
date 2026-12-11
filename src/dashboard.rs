@@ -47,7 +47,8 @@ use tower_http::timeout::TimeoutLayer;
 
 use crate::admin::{AppState, explain, overview};
 use crate::error::AppError;
-use crate::middleware::basic_auth::{Htpasswd, Pool};
+use crate::middleware::basic_auth::Htpasswd;
+use crate::middleware::blocking_pool::BlockingPool;
 
 /// The `Content-Security-Policy` of every answer: only same-origin files, no inline script or
 /// style, no framing, no form posts.
@@ -136,7 +137,7 @@ pub fn load_auth(path: &Path, workers: usize) -> Result<Htpasswd, String> {
     Htpasswd::parse(
         &text,
         REALM,
-        Pool::new(workers.min(HASH_WORKERS), HASH_WAIT),
+        BlockingPool::new(workers.min(HASH_WORKERS), HASH_WAIT),
     )
 }
 

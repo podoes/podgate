@@ -102,11 +102,16 @@ fn parse_response(raw: &[u8]) -> Response {
 
 /// Writes `request`, reads until the server closes, and parses the response.
 async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, request: &str) -> Response {
+    exchange_bytes(stream, request.as_bytes()).await
+}
+
+/// [`exchange`] for a request that is not text.
+async fn exchange_bytes<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    request: &[u8],
+) -> Response {
     timeout(IO_TIMEOUT, async {
-        stream
-            .write_all(request.as_bytes())
-            .await
-            .expect("send request");
+        stream.write_all(request).await.expect("send request");
         let mut raw = Vec::new();
         stream.read_to_end(&mut raw).await.expect("read response");
         parse_response(&raw)
@@ -522,6 +527,14 @@ impl Podgate {
             body.len()
         );
         exchange(&mut stream, &request).await
+    }
+
+    /// Writes `request` bytes to the HTTP proxy listener as they are and reads the answer.
+    pub async fn send_raw(&self, request: &[u8]) -> Response {
+        let mut stream = TcpStream::connect(self.proxy_addr)
+            .await
+            .expect("connect to the proxy");
+        exchange_bytes(&mut stream, request).await
     }
 
     /// `GET path` on the HTTP proxy listener with `Host: host`.

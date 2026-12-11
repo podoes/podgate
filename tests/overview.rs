@@ -674,6 +674,7 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
             "content_guard",
             json!({"rules": [{"name": "planted", "pattern": guard_pattern, "action": "redact"}]}),
         ),
+        ("waf", json!({"ruleset": "crs", "mode": "detect"})),
         ("portal", json!({"tenant_claim": "tenant"})),
     ];
     let mut declared: Vec<&str> = kinds.iter().map(|(kind, _)| *kind).collect();
@@ -724,6 +725,18 @@ fn planted_stores() -> String {
         },
     });
     std::fs::write(&file, stores.to_string()).expect("write the stores file");
+    file.to_string_lossy().into_owned()
+}
+
+/// The operator's `WAF_RULESETS_FILE` for the planted snapshot: the rule set `crs`, whose file path
+/// no overview may show. Returns the path of the list.
+fn planted_waf() -> String {
+    let dir = std::env::temp_dir().join(format!("podgate-overview-waf-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the rule sets directory");
+    let file = dir.join("rulesets.json");
+    let rules = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/waf/rules.conf");
+    let rulesets = json!({"crs": {"conf": rules, "tenants": ["t1"]}});
+    std::fs::write(&file, rulesets.to_string()).expect("write the rule sets file");
     file.to_string_lossy().into_owned()
 }
 
@@ -817,10 +830,12 @@ fn planted(upstream: SocketAddr) -> (Value, Vec<String>) {
 #[tokio::test]
 async fn overview_redacts_secrets() {
     let stores = planted_stores();
+    let waf = planted_waf();
     let (plugins, _plugin) = planted_plugins().await;
     let podgate = Podgate::start_with_env(&[
         ("RATE_LIMIT_STORES_FILE", &stores),
         ("PLUGINS_FILE", &plugins),
+        ("WAF_RULESETS_FILE", &waf),
         ("PORTAL_APPS", PORTAL_PIN),
     ])
     .await;
@@ -831,6 +846,7 @@ async fn overview_redacts_secrets() {
         "pin-issuer-planted-4d1".to_owned(),
         "pin-keys-planted-4d1".to_owned(),
         "pin-audience-planted-4d1".to_owned(),
+        "tests/fixtures/waf/rules.conf".to_owned(),
     ]);
     push(&podgate, &pushed).await;
 
@@ -932,10 +948,12 @@ fn a_listed_name_holding_a_planted_secret_is_still_caught() {
 #[tokio::test]
 async fn every_describe_is_secret_free() {
     let stores = planted_stores();
+    let waf = planted_waf();
     let (plugins, _plugin) = planted_plugins().await;
     let podgate = Podgate::start_with_env(&[
         ("RATE_LIMIT_STORES_FILE", &stores),
         ("PLUGINS_FILE", &plugins),
+        ("WAF_RULESETS_FILE", &waf),
         ("PORTAL_APPS", PORTAL_PIN),
     ])
     .await;
