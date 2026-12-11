@@ -25,6 +25,7 @@ Lets a request through only when it carries a valid JSON Web Token, signed with 
 | `keys` | An inline JWK set, `{"keys": [...]}`: RSA, EC (`P-256`, `P-384`), OKP (`Ed25519`) and `oct`. At most 100 keys; a `kid` may not repeat. A key that cannot verify is `invalid_middleware`, never skipped: RSA under 2048 or over 8192 bits, an exponent under 65537 or even, a curve this verifier lacks, a private part (`d`, `p`, `q`...), a `use` other than `sig`, `key_ops` without `verify`, an `alg` the key type cannot serve, an `oct` key under 32 bytes. |
 | `jwks_uri` | A JWKS endpoint, fetched in the background. An absolute `http://` or `https://` URL whose host is an IP literal or a valid host name (`invalid_middleware` otherwise, as for `h2c://` and credentials in the URL). A host name is resolved once per fetch with the node's resolver (`docs/ref/dns-resolver.md`), every answer is checked against the upstream address policy for the tenant, the first permitted address is dialled, and the name is the `Host` and the TLS server name. `keys`, `jwks_uri` or both are required. A plain `http://` URL is allowed only for an address the upstream address policy permits the tenant (it always checks, see below). |
 | `transport` | Name of a `servers_transport` of the app: CA, SNI and client certificate of an `https://` `jwks_uri`. Without `jwks_uri` it is `invalid_middleware`; an undeclared name is `unknown_transport`. |
+| `protected_resource` | Optional. Makes the stage the guard of an OAuth 2.0 protected resource, the shape the MCP authorization specification asks of an MCP server (RFC 9728). See "Protected resource" below. |
 | `jwks_refresh_secs` | How long a fetched set is fresh. Default 3600, clamped to 60 to 86400. |
 | `issuer` | When set, `iss` must be this string. |
 | `audiences` | When set, `aud` (a string or a list) must hold one of these. |
@@ -60,6 +61,29 @@ The signature checks run on the request task: they cost tens of microseconds for
 The reason is in the access log field `reason` (`jwt_missing`, `jwt_oversized`, `jwt_malformed`, `jwt_alg_not_allowed`, `jwt_crit`, `jwt_unknown_kid`, `jwt_no_key`, `jwt_bad_signature`, `jwt_missing_exp`, `jwt_expired`, `jwt_not_yet_valid`, `jwt_issued_in_future`, `jwt_too_old`, `jwt_bad_issuer`, `jwt_bad_audience`, `jwt_claims_forbidden`, `jwks_unavailable`) and in the metrics below. The token is never logged, and the headers a stage copies from it are the only part of it that leaves the proxy.
 
 The stage runs in the chain, before a revision is chosen and before any tenant slot, backend permit or wake-up: unauthenticated traffic costs a signature check and nothing else. A `401` or `403` is a `4xx`, so it does not move the `5xx` ratio auto-revert watches; a `503` for missing keys is not a capacity refusal and does.
+
+## Protected resource
+
+```json
+"protected_resource": {
+  "resource": "https://mcp.example.com/mcp",
+  "authorization_servers": ["https://idp.example.com"],
+  "scopes_supported": ["tools.read"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `resource` | Required. The resource identifier: an absolute `https` URL with a host, no credentials and no query. It must also be one of `audiences`, otherwise the stage is `invalid_middleware` ("protected_resource needs an audience equal to resource"): a token meant for another resource must be refused (RFC 8707). |
+| `authorization_servers` | Required. 1 to 8 absolute `https` URLs of the servers that issue tokens for the resource. |
+| `scopes_supported` | At most 64 scopes, none empty. Default none. |
+
+With the block set the stage does two more things, both before any token is read.
+
+- **It serves the metadata document.** A `GET` (or `HEAD`) of `/.well-known/oauth-protected-resource` followed by the path of `resource` (RFC 9728 section 3.1; for `https://mcp.example.com/mcp` that is `/.well-known/oauth-protected-resource/mcp`, and for a resource with no path the bare well-known path) answers `200` `application/json` with `{"resource", "authorization_servers", "scopes_supported", "bearer_methods_supported": ["header"]}`, `cache-control: max-age=300` and `access-control-allow-origin: *` (browser clients read it from another origin). No token is needed. Any host the app answers gets it. Other methods on that path, and every other path, go through the token check as usual.
+- **It names the document in every `401`.** The `WWW-Authenticate` value gains `resource_metadata="<scheme>://<host>/.well-known/oauth-protected-resource<path>"`, built from `resource`, so a client that has no token learns where to find the authorization server (RFC 9728 section 5.1). A `403` has no challenge.
+
+`bearer_methods_supported` is always `["header"]`, even when `token_sources` reads a cookie or a query parameter: the document says how a standard client sends a token, not every place the stage accepts one. Put the stage in front of an `mcp_gateway` (`docs/ref/mw-mcp-gateway.md`) to run an MCP server as a resource server.
 
 ## The cache
 

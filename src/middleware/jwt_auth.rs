@@ -180,6 +180,24 @@ pub(super) struct Config {
     jwks_refresh_secs: Option<u64>,
     #[serde(default)]
     transport: Option<String>,
+    /// Makes the stage the guard of an OAuth 2.0 protected resource (RFC 9728): it answers the
+    /// metadata document and names it in every `401` challenge. Needs `audiences` to list
+    /// `resource`.
+    #[serde(default)]
+    protected_resource: Option<ProtectedResourceConfig>,
+}
+
+/// The `protected_resource` block of a `jwt_auth` middleware.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ProtectedResourceConfig {
+    /// The resource identifier: an absolute `https` URL, the audience tokens must carry.
+    resource: String,
+    /// The authorization servers that issue tokens for it: 1 to 8 absolute `https` URLs.
+    authorization_servers: Vec<String>,
+    /// The scopes the resource understands, at most 64.
+    #[serde(default)]
+    scopes_supported: Vec<String>,
 }
 
 /// A place a token is read from.
@@ -541,6 +559,20 @@ struct Parts {
     fingerprint: u64,
     /// How the stage verifies, for the developer portal's pin.
     login: Login,
+    /// Set with `protected_resource`.
+    resource: Option<Resource>,
+}
+
+/// What a stage that guards a protected resource (RFC 9728) answers and advertises.
+#[derive(Debug)]
+struct Resource {
+    /// The well-known path of the metadata document: `/.well-known/oauth-protected-resource`
+    /// followed by the path of the resource.
+    path: Box<str>,
+    /// The absolute URL of the document, as a `401` challenge names it.
+    metadata_url: Box<str>,
+    /// The document, serialized once.
+    document: bytes::Bytes,
 }
 
 /// A compiled `jwt_auth` middleware.
@@ -818,17 +850,54 @@ impl JwtAuth {
         Ok(claims)
     }
 
+    /// Whether `request` asks for the metadata document of the protected resource: a `GET` or
+    /// `HEAD` of its well-known path, whatever the query. It is public, so no token is read.
+    fn serves_metadata(&self, request: &RequestHeader) -> bool {
+        self.0.resource.as_ref().is_some_and(|resource| {
+            request.uri.path() == &*resource.path
+                && matches!(request.method, http::Method::GET | http::Method::HEAD)
+        })
+    }
+
+    /// Answers the metadata document (RFC 9728 section 3.2). A browser client reads it from
+    /// another origin, so any origin may.
+    async fn write_metadata(&self, cx: &mut RequestCx<'_>) -> pingora::Result<()> {
+        let Some(resource) = &self.0.resource else {
+            return Ok(());
+        };
+        let head = cx.session.req_header().method == http::Method::HEAD;
+        let mut header = ResponseHeader::build(200, Some(5))?;
+        header.insert_header("content-type", "application/json")?;
+        header.insert_header("content-length", resource.document.len().to_string())?;
+        header.insert_header("cache-control", "max-age=300")?;
+        header.insert_header("access-control-allow-origin", "*")?;
+        cx.session
+            .write_response_header(Box::new(header), head)
+            .await?;
+        if head {
+            return Ok(());
+        }
+        cx.session
+            .write_response_body(Some(resource.document.clone()), true)
+            .await
+    }
+
     /// Writes the refusal of `err`: `401` carries the challenge, the rest are plain.
-    async fn refuse(cx: &mut RequestCx<'_>, err: &AppError) -> pingora::Result<()> {
+    async fn refuse(&self, cx: &mut RequestCx<'_>, err: &AppError) -> pingora::Result<()> {
         if !matches!(err, AppError::JwtUnauthorized { .. }) {
             return crate::respond::write_error(cx.session, err).await;
         }
         let body = bytes::Bytes::from(err.body().to_string());
         let mut header = ResponseHeader::build(401, Some(5))?;
-        header.insert_header(
-            "www-authenticate",
-            "Bearer realm=\"podgate\", error=\"invalid_token\"",
-        )?;
+        let mut challenge = String::from("Bearer realm=\"podgate\", error=\"invalid_token\"");
+        if let Some(resource) = &self.0.resource {
+            // RFC 9728 section 5.1: where a client finds out how to get a token.
+            challenge.push_str(&format!(
+                ", resource_metadata=\"{}\"",
+                resource.metadata_url
+            ));
+        }
+        header.insert_header("www-authenticate", challenge)?;
         header.insert_header("content-type", "application/json")?;
         header.insert_header("content-length", body.len().to_string())?;
         header.insert_header("cache-control", "no-store")?;
@@ -836,6 +905,85 @@ impl JwtAuth {
             .write_response_header(Box::new(header), false)
             .await?;
         cx.session.write_response_body(Some(body), true).await
+    }
+}
+
+/// The well-known path RFC 9728 section 3.1 gives the metadata of a resource.
+const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
+
+/// The most scopes a protected resource advertises.
+const MAX_SCOPES: usize = 64;
+
+/// The most authorization servers a protected resource names.
+const MAX_AUTHORIZATION_SERVERS: usize = 8;
+
+/// `text` as an absolute `https` URL with a host, no credentials, no query and no fragment.
+fn https_url(text: &str, field: &str) -> Result<http::Uri, Invalid> {
+    let bad = |why: &str| invalid(format!("protected_resource: `{field}` {why}"));
+    let uri: http::Uri = text
+        .parse()
+        .map_err(|_| bad("is not an absolute https URL"))?;
+    if uri.scheme_str() != Some("https") {
+        return Err(bad("must be an https URL"));
+    }
+    let Some(authority) = uri.authority() else {
+        return Err(bad("needs a host"));
+    };
+    if authority.as_str().contains('@') {
+        return Err(bad("must not carry credentials"));
+    }
+    if uri.query().is_some() {
+        return Err(bad("must not have a query"));
+    }
+    Ok(uri)
+}
+
+impl Resource {
+    /// Checks and builds the block. `audiences` are the stage\x27s own.
+    fn compile(config: &ProtectedResourceConfig, audiences: &[String]) -> Result<Self, Invalid> {
+        let resource = https_url(&config.resource, "resource")?;
+        if config.authorization_servers.is_empty()
+            || config.authorization_servers.len() > MAX_AUTHORIZATION_SERVERS
+        {
+            return Err(invalid(format!(
+                "protected_resource: `authorization_servers` lists 1 to {MAX_AUTHORIZATION_SERVERS} URLs"
+            )));
+        }
+        for server in &config.authorization_servers {
+            https_url(server, "authorization_servers")?;
+        }
+        if config.scopes_supported.len() > MAX_SCOPES
+            || config.scopes_supported.iter().any(String::is_empty)
+        {
+            return Err(invalid(format!(
+                "protected_resource: `scopes_supported` lists at most {MAX_SCOPES} scopes, none empty"
+            )));
+        }
+        if !audiences.contains(&config.resource) {
+            return Err(invalid(
+                "protected_resource needs an audience equal to resource: list it in `audiences`, so a token meant for another resource is refused (RFC 8707)",
+            ));
+        }
+        let authority = resource
+            .authority()
+            .map(http::uri::Authority::as_str)
+            .unwrap_or_default();
+        let resource_path = match resource.path() {
+            "/" => "",
+            path => path,
+        };
+        let path = format!("{METADATA_PATH}{resource_path}");
+        let document = json!({
+            "resource": config.resource,
+            "authorization_servers": config.authorization_servers,
+            "scopes_supported": config.scopes_supported,
+            "bearer_methods_supported": ["header"],
+        });
+        Ok(Self {
+            metadata_url: format!("https://{authority}{path}").into(),
+            path: path.into(),
+            document: bytes::Bytes::from(document.to_string()),
+        })
     }
 }
 
@@ -885,6 +1033,11 @@ impl Kind for JwtAuth {
                 "`issuer` and `audiences` are not empty, with at most {MAX_ENTRIES} audiences"
             )));
         }
+        let resource = config
+            .protected_resource
+            .as_ref()
+            .map(|block| Resource::compile(block, &config.audiences))
+            .transpose()?;
         let required = requirements(config.required_claims).map_err(invalid)?;
         let configured = config.token_sources.unwrap_or_else(|| {
             vec![SourceConfig {
@@ -965,10 +1118,15 @@ impl Kind for JwtAuth {
             }),
             fingerprint: state::fingerprint(declared),
             login,
+            resource,
         })))
     }
 
     async fn request(&self, cx: &mut RequestCx<'_>, state: &mut State) -> pingora::Result<Flow> {
+        if self.serves_metadata(cx.session.req_header()) {
+            self.write_metadata(cx).await?;
+            return Ok(Flow::Respond);
+        }
         // Whatever follows, nothing the client wrote under a name a claim is copied into may
         // reach the upstream.
         let request = cx.session.req_header_mut();
@@ -1014,7 +1172,7 @@ impl Kind for JwtAuth {
                     "jwt_auth refused"
                 );
                 *cx.reason = Some(err.log_reason());
-                Self::refuse(cx, &err).await?;
+                self.refuse(cx, &err).await?;
                 Ok(Flow::Respond)
             }
         }
@@ -1131,6 +1289,10 @@ impl Kind for JwtAuth {
             "leeway_secs": parts.rules.leeway_secs,
             "max_token_age_secs": parts.rules.max_token_age_secs,
             "token_sources": parts.sources.iter().map(Source::describe).collect::<Vec<_>>(),
+            "protected_resource": parts.resource.as_ref().map(|resource| json!({
+                "metadata": &*resource.path,
+                "metadata_url": &*resource.metadata_url,
+            })),
             "forward_claims": parts.forward.iter()
                 .map(|(claim, header)| (claim.to_string(), json!(header.as_str())))
                 .collect::<Map<String, Value>>(),
@@ -1371,6 +1533,84 @@ mod test {
             config.extend(extra.clone());
         }
         config
+    }
+
+    fn protected(extra: &Value) -> Value {
+        let mut block = json!({
+            "resource": "https://mcp.example.com/mcp",
+            "authorization_servers": ["https://idp.example.com"],
+            "scopes_supported": ["tools.read"],
+        });
+        if let (Some(block), Some(extra)) = (block.as_object_mut(), extra.as_object()) {
+            block.extend(extra.clone());
+        }
+        with(&json!({"audiences": ["https://mcp.example.com/mcp"], "protected_resource": block}))
+    }
+
+    #[test]
+    fn jwt_protected_resource_checks() {
+        assert!(compile(&protected(&json!({}))).is_ok());
+        let refused = |extra: Value| compile(&protected(&extra)).expect_err("refused").message;
+        for extra in [
+            json!({"resource": "http://mcp.example.com/mcp"}),
+            json!({"resource": "mcp.example.com/mcp"}),
+            json!({"resource": "https://user:pw.example.com/mcp"}),
+            json!({"resource": "https://mcp.example.com/mcp?x=1"}),
+            json!({"authorization_servers": []}),
+            json!({"authorization_servers": ["http://idp.example.com"]}),
+            json!({"authorization_servers": vec!["https://idp.example.com"; 9]}),
+            json!({"scopes_supported": vec!["s"; 65]}),
+            json!({"scopes_supported": [""]}),
+            json!({"unknown": 1}),
+        ] {
+            assert!(!refused(extra.clone()).is_empty(), "{extra}");
+        }
+        let mut config = protected(&json!({}));
+        config["audiences"] = json!(["https://other.example.com"]);
+        let why = compile(&config).expect_err("refused").message;
+        assert!(why.contains("audience equal to resource"), "{why}");
+        config["audiences"] = json!([]);
+        assert!(
+            compile(&config).is_err(),
+            "no audience check, no resource server"
+        );
+    }
+
+    #[test]
+    fn jwt_protected_resource_metadata_paths_follow_rfc_9728() {
+        let path = |resource: &str| {
+            let mut config = protected(&json!({"resource": resource}));
+            config["audiences"] = json!([resource]);
+            let auth = compile(&config).expect("compiled");
+            let shown = auth.describe();
+            (
+                shown["protected_resource"]["metadata"]
+                    .as_str()
+                    .map(str::to_owned),
+                shown["protected_resource"]["metadata_url"]
+                    .as_str()
+                    .map(str::to_owned),
+            )
+        };
+        assert_eq!(
+            path("https://mcp.example.com/mcp"),
+            (
+                Some("/.well-known/oauth-protected-resource/mcp".into()),
+                Some("https://mcp.example.com/.well-known/oauth-protected-resource/mcp".into())
+            )
+        );
+        assert_eq!(
+            path("https://mcp.example.com"),
+            (
+                Some("/.well-known/oauth-protected-resource".into()),
+                Some("https://mcp.example.com/.well-known/oauth-protected-resource".into())
+            ),
+            "a resource with no path has the bare well-known path"
+        );
+        assert_eq!(
+            path("https://mcp.example.com:8443/a/b").1.as_deref(),
+            Some("https://mcp.example.com:8443/.well-known/oauth-protected-resource/a/b")
+        );
     }
 
     #[test]

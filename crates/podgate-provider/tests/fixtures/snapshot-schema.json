@@ -3313,6 +3313,39 @@
         "name": {
           "type": "string"
         },
+        "protected_resource": {
+          "additionalProperties": false,
+          "description": "Makes the stage the guard of an OAuth 2.0 protected resource (RFC 9728): it answers the\nmetadata document and names it in every `401` challenge. Needs `audiences` to list\n`resource`.",
+          "properties": {
+            "authorization_servers": {
+              "description": "The authorization servers that issue tokens for it: 1 to 8 absolute `https` URLs.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "resource": {
+              "description": "The resource identifier: an absolute `https` URL, the audience tokens must carry.",
+              "type": "string"
+            },
+            "scopes_supported": {
+              "default": [],
+              "description": "The scopes the resource understands, at most 64.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "resource",
+            "authorization_servers"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "remove_token": {
           "default": false,
           "type": "boolean"

@@ -48,6 +48,7 @@ mod match_cel;
 mod match_request;
 mod mcp_audit;
 mod mcp_gateway;
+mod mcp_oauth;
 mod mcp_tool_access;
 mod metrics;
 mod mtls;

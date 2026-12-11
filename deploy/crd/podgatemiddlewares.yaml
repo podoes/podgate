@@ -381,6 +381,10 @@ spec:
                       minimum: 0
                     max_token_age_secs:
                       minimum: 0
+                    protected_resource:
+                      required:
+                      - resource
+                      - authorization_servers
                   required:
                   - algorithms
                 type:
@@ -1412,6 +1416,30 @@ spec:
                     items:
                       type: string
                     type: array
+                  protected_resource:
+                    description: |-
+                      Makes the stage the guard of an OAuth 2.0 protected resource (RFC 9728): it answers the
+                      metadata document and names it in every `401` challenge. Needs `audiences` to list
+                      `resource`.
+                    nullable: true
+                    properties:
+                      authorization_servers:
+                        description: 'The authorization servers that issue tokens for it: 1 to 8 absolute `https` URLs.'
+                        items:
+                          type: string
+                        type: array
+                      resource:
+                        description: 'The resource identifier: an absolute `https` URL, the audience tokens must carry.'
+                        type: string
+                      scopes_supported:
+                        description: The scopes the resource understands, at most 64.
+                        items:
+                          type: string
+                        type: array
+                    required:
+                    - resource
+                    - authorization_servers
+                    type: object
                   qop:
                     description: Only `auth` is accepted; `auth-int` needs the body and is refused.
                     nullable: true
