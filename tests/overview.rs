@@ -513,6 +513,18 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
     ]);
     let oidc_secret = plant("oidc-client-secret");
     plants.push(oidc_secret.clone());
+    let (key_hash, introspect_secret, token_secret, ldap_secret) = (
+        "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".to_owned(),
+        plant("introspection-client-secret"),
+        plant("token-client-secret"),
+        plant("ldap-bind-password"),
+    );
+    plants.extend([
+        key_hash.clone(),
+        introspect_secret.clone(),
+        token_secret.clone(),
+        ldap_secret.clone(),
+    ]);
     let plugin_secret = plant("plugin-config-token");
     plants.push(plugin_secret.clone());
     let mcp_key = plant("mcp-server-key");
@@ -618,6 +630,26 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
             "oidc",
             json!({"issuer": "https://idp.test", "client_id": "podgate", "client_secret": oidc_secret,
                    "forward_claims": {"sub": "x-user-sub"}}),
+        ),
+        (
+            "api_key",
+            json!({"key_source": {"header": "x-api-key"}, "keys": [{"id": "ci-bot", "sha256": key_hash}]}),
+        ),
+        (
+            "oauth2_introspection",
+            json!({"address": "https://idp.test/introspect", "client_id": "podgate",
+                   "client_secret": introspect_secret}),
+        ),
+        (
+            "oauth2_client_credentials",
+            json!({"token_url": "https://idp.test/token", "mode": "gateway", "client_id": "podgate",
+                   "client_secret": token_secret}),
+        ),
+        (
+            "ldap_auth",
+            json!({"address": "ldaps://10.0.0.7", "base_dn": "ou=people,dc=example,dc=com",
+                   "attribute": "uid", "bind_dn": "cn=svc,dc=example,dc=com",
+                   "bind_password": ldap_secret}),
         ),
         (
             "respond",
@@ -840,10 +872,16 @@ async fn overview_redacts_secrets() {
 
 /// Field names that hold a setting and never a credential, though they contain a word the guard
 /// looks for: `jwt_auth` shows its configuration under the names the operator wrote, and these are
-/// the ones with "token" in them. Only these exact names pass; the secret itself, an `oct` key or
+/// the ones with "token" in them, the RFC 7662 `token_type_hint` of `oauth2_introspection` and the `token_url` of `oauth2_client_credentials`. Only these exact names pass; the secret itself, an `oct` key or
 /// the query of a `jwks_uri`, is never shown whatever its field is called, which
 /// `overview_redacts_secrets` checks by value.
-const NOT_SECRET_NAMES: [&str; 3] = ["max_token_age_secs", "token_sources", "remove_token"];
+const NOT_SECRET_NAMES: [&str; 5] = [
+    "max_token_age_secs",
+    "token_sources",
+    "remove_token",
+    "token_type_hint",
+    "token_url",
+];
 
 /// Whether a field name looks like it holds a secret.
 fn names_a_secret(name: &str) -> bool {

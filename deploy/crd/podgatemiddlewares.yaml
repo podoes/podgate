@@ -81,6 +81,17 @@ spec:
             - properties:
                 config:
                   required:
+                  - key_source
+                  - keys
+                type:
+                  enum:
+                  - api_key
+              required:
+              - type
+              - config
+            - properties:
+                config:
+                  required:
                   - users
                 type:
                   enum:
@@ -381,6 +392,25 @@ spec:
             - properties:
                 config:
                   properties:
+                    cache_secs:
+                      minimum: 0
+                    max_concurrent:
+                      minimum: 0
+                    timeout_ms:
+                      minimum: 0
+                  required:
+                  - address
+                  - base_dn
+                  - attribute
+                type:
+                  enum:
+                  - ldap_auth
+              required:
+              - type
+              - config
+            - properties:
+                config:
+                  properties:
                     guards:
                       items:
                         properties:
@@ -435,6 +465,47 @@ spec:
                 type:
                   enum:
                   - mcp_gateway
+              required:
+              - type
+              - config
+            - properties:
+                config:
+                  properties:
+                    auth_method:
+                      enum:
+                      - header
+                      - body
+                    max_concurrent:
+                      minimum: 0
+                    mode:
+                      enum:
+                      - gateway
+                      - client
+                    timeout_ms:
+                      minimum: 0
+                  required:
+                  - token_url
+                  - mode
+                type:
+                  enum:
+                  - oauth2_client_credentials
+              required:
+              - type
+              - config
+            - properties:
+                config:
+                  properties:
+                    cache_secs:
+                      minimum: 0
+                    max_concurrent:
+                      minimum: 0
+                    timeout_ms:
+                      minimum: 0
+                  required:
+                  - address
+                type:
+                  enum:
+                  - oauth2_introspection
               required:
               - type
               - config
@@ -754,16 +825,41 @@ spec:
                     description: Attempts including the first, 1 to 5. `1` never retries.
                     minimum: 0
                     type: integer
+                  attribute:
+                    description: The attribute that holds the user name, such as `uid`.
+                    type: string
+                  audience:
+                    description: The audience asked for.
+                    nullable: true
+                    type: string
                   audiences:
                     items:
                       type: string
                     type: array
+                  auth_method:
+                    description: '`header` (default) or `body`.'
+                    enum:
+                    - header
+                    - body
+                    nullable: true
+                    type: string
                   auto_detect:
                     description: Only `false` is accepted.
                     type: boolean
                   average:
                     minimum: 0
                     type: integer
+                  base_dn:
+                    description: The entry the users are under.
+                    type: string
+                  bind_dn:
+                    description: The service account of search mode.
+                    nullable: true
+                    type: string
+                  bind_password:
+                    description: The service account's password.
+                    nullable: true
+                    type: string
                   body:
                     x-kubernetes-preserve-unknown-fields: true
                   buffer_request:
@@ -776,6 +872,11 @@ spec:
                     type: boolean
                   burst:
                     minimum: 0
+                    type: integer
+                  cache_secs:
+                    description: 'Seconds a success is kept, 0 to 3600. Default 0: no cache.'
+                    minimum: 0
+                    nullable: true
                     type: integer
                   cache_set_cookie:
                     description: |-
@@ -811,9 +912,9 @@ spec:
                     - name
                     type: object
                   client_id:
-                    type: string
+                    x-kubernetes-preserve-unknown-fields: true
                   client_secret:
-                    description: A secret. `Debug` shows nothing of it.
+                    description: The client secret (`gateway` mode only).
                     nullable: true
                     type: string
                   collapse_timeout_ms:
@@ -893,6 +994,14 @@ spec:
                     additionalProperties:
                       type: string
                     type: object
+                  forward_id_header:
+                    description: A header that carries the key's id to the upstream.
+                    nullable: true
+                    type: string
+                  forward_username_header:
+                    description: A header that carries the user name to the upstream.
+                    nullable: true
+                    type: string
                   fuel:
                     description: Instructions the filter may execute per request; running out ends the request with `500`.
                     minimum: 0
@@ -1060,8 +1169,26 @@ spec:
                   jwks_uri:
                     nullable: true
                     type: string
+                  key_source:
+                    description: |-
+                      Where the key is read from: exactly one of `header`, `query` or `bearer`. Not named `source`,
+                      which the rate limit kinds use for a different shape (the CRD generator keeps the value
+                      limits of a field name only while every kind describes it alike).
+                    properties:
+                      bearer:
+                        description: '`true`: the key is the token of `Authorization: Bearer`.'
+                        nullable: true
+                        type: boolean
+                      header:
+                        description: A request header that holds the key.
+                        nullable: true
+                        type: string
+                      query:
+                        description: A query parameter that holds the key.
+                        nullable: true
+                        type: string
+                    type: object
                   keys:
-                    description: 'An inline JWK set, `{"keys": [...]}`; the only place a symmetric (`oct`) key may be.'
                     x-kubernetes-preserve-unknown-fields: true
                   lease_secs:
                     minimum: 0
@@ -1203,6 +1330,12 @@ spec:
                     description: Fewest requests a window needs before it can trip the circuit. Default `20`.
                     minimum: 0
                     type: integer
+                  mode:
+                    description: '`gateway` or `client`.'
+                    enum:
+                    - gateway
+                    - client
+                    type: string
                   normalize_query:
                     description: Sort the query parameters before they are part of the key; default `false`.
                     type: boolean
@@ -1307,10 +1440,16 @@ spec:
                     items:
                       type: string
                     type: array
+                  remove_authorization:
+                    description: Remove `Authorization` before the upstream sees it. Default `true`.
+                    type: boolean
                   remove_header:
                     description: |-
                       Remove `Authorization` before the request goes to the upstream; default `false`, as in
                       Traefik.
+                    type: boolean
+                  remove_key:
+                    description: Remove the key from the request before the upstream sees it. Default `true`.
                     type: boolean
                   remove_token:
                     type: boolean
@@ -1338,6 +1477,11 @@ spec:
                       description: One value, or a list of which one must match.
                       x-kubernetes-preserve-unknown-fields: true
                     type: object
+                  required_scopes:
+                    description: Scopes the token must have.
+                    items:
+                      type: string
+                    type: array
                   respect_request_cache_control:
                     description: Obey a client's `no-cache`, `max-age=0` and `no-store`; default `false`.
                     type: boolean
@@ -1469,10 +1613,11 @@ spec:
                     nullable: true
                     type: string
                   scopes:
-                    items:
-                      type: string
+                    x-kubernetes-preserve-unknown-fields: true
+                  search_filter:
+                    description: An RFC 4515 filter every user must also match, such as `(objectClass=person)`.
                     nullable: true
-                    type: array
+                    type: string
                   servers:
                     description: 'The registered servers: 1 to 16, each with a unique name.'
                     items:
@@ -1602,9 +1747,6 @@ spec:
                     nullable: true
                     type: string
                   timeout_ms:
-                    description: |-
-                      The deadline of one call, in milliseconds: `plugin` 1 to 1000 (default 50), `llm_guard`
-                      1 to 10000 (default 2000), and never more than `REQUEST_TIMEOUT_SECS`.
                     minimum: 0
                     nullable: true
                     type: integer
@@ -1635,6 +1777,13 @@ spec:
                       type: object
                     nullable: true
                     type: array
+                  token_type_hint:
+                    description: '`access_token` or `refresh_token`.'
+                    nullable: true
+                    type: string
+                  token_url:
+                    description: The token endpoint, `http://` or `https://`.
+                    type: string
                   tool_access:
                     description: |-
                       Which tools a caller may see and call, by the claims of the token a `jwt_auth` stage
@@ -1751,6 +1900,7 @@ spec:
                 enum:
                 - add_prefix
                 - ai_token_limit
+                - api_key
                 - basic_auth
                 - buffering
                 - cache
@@ -1766,8 +1916,11 @@ spec:
                 - in_flight_req
                 - ip_allow_list
                 - jwt_auth
+                - ldap_auth
                 - llm_guard
                 - mcp_gateway
+                - oauth2_client_credentials
+                - oauth2_introspection
                 - oidc
                 - opa
                 - openapi

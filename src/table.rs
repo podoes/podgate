@@ -1175,6 +1175,12 @@ pub struct TableHandle {
     forward_auths: Arc<middleware::forward_auth::Registry>,
     // Permits of `opa` middlewares; touched only by `swap`.
     opas: Arc<middleware::opa::Registry>,
+    // Permits and answers of `oauth2_introspection` middlewares; touched only by `swap`.
+    oauth2_introspections: Arc<middleware::oauth2_introspection::Registry>,
+    // Permits and tokens of `oauth2_client_credentials` middlewares; touched only by `swap`.
+    oauth2_client_credentials: Arc<middleware::oauth2_client_credentials::Registry>,
+    // Permits and cached successes of `ldap_auth` middlewares; touched only by `swap`.
+    ldap_auths: Arc<middleware::ldap_auth::Registry>,
     // Circuits and permits of `llm_guard` middlewares; touched only by `swap`.
     llm_guards: Arc<middleware::llm_guard::Registry>,
     // Circuits and permits of `content_guard` classifiers; touched only by `swap`.
@@ -1368,6 +1374,9 @@ impl TableHandle {
         self.in_flight_conns.settle(&mut table.apps);
         self.forward_auths.settle(&mut table.apps);
         self.opas.settle(&mut table.apps);
+        self.oauth2_introspections.settle(&mut table.apps);
+        self.oauth2_client_credentials.settle(&mut table.apps);
+        self.ldap_auths.settle(&mut table.apps);
         self.llm_guards.settle(&mut table.apps);
         self.content_guards.settle(&mut table.apps);
         self.jwt_auths.settle(&mut table.apps);

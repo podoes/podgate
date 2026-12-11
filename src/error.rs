@@ -168,6 +168,43 @@ pub enum AppError {
         /// The check that failed, as `Failure::code` of `jwt_auth` names it.
         reason: &'static str,
     },
+    /// An `api_key` stage found no key, or one it does not know: `401` with a `WWW-Authenticate`
+    /// challenge. The body never says which.
+    #[error("unauthorized")]
+    ApiKeyUnauthorized,
+    /// An `oauth2_introspection` stage found no bearer token, an inactive or expired one, or one for
+    /// another audience: `401` with a `WWW-Authenticate` challenge.
+    #[error("unauthorized")]
+    IntrospectionUnauthorized,
+    /// An `oauth2_introspection` stage found an active token that lacks a required scope: `403`.
+    #[error("forbidden")]
+    IntrospectionForbidden,
+    /// An `oauth2_introspection` call failed (no connection, refused by the upstream address policy,
+    /// timed out, not `200`, or an answer that is not an introspection document): `503`. The
+    /// request is never passed on.
+    #[error("authorizer unavailable")]
+    IntrospectionUnavailable,
+    /// A call to an identity provider (`oauth2_introspection`, `oauth2_client_credentials`) or a
+    /// directory (`ldap_auth`) found no room (the stage is at `max_concurrent`, or the tenant's buffer
+    /// budget is full right now): `503`, retry in a second.
+    #[error("authorizer unavailable")]
+    IdpSaturated,
+    /// An `oauth2_client_credentials` stage in `client` mode found no usable `Authorization: Basic`
+    /// header, or the token endpoint refused the credentials (`400` or `401`): `401` with a
+    /// `WWW-Authenticate` challenge.
+    #[error("unauthorized")]
+    ClientCredentialsUnauthorized,
+    /// An `oauth2_client_credentials` call failed (no connection, refused by the upstream address
+    /// policy, timed out, an answer that is not a bearer token): `502`.
+    #[error("token endpoint unavailable")]
+    TokenEndpointUnavailable,
+    /// An `ldap_auth` stage found no usable `Authorization: Basic` header, an empty password, or a
+    /// bind the directory refused: `401` with a `WWW-Authenticate` challenge.
+    #[error("unauthorized")]
+    LdapUnauthorized,
+    /// An `ldap_auth` exchange failed for a reason other than refused credentials: `503`.
+    #[error("authentication unavailable")]
+    LdapUnavailable,
     /// A `jwt_auth` stage verified the token and its `required_claims` do not match: `403`.
     #[error("forbidden")]
     JwtForbidden {
@@ -281,10 +318,16 @@ impl AppError {
         match self {
             Self::BadRequest(_) | Self::OidcBadCallback { .. } => StatusCode::BAD_REQUEST,
             Self::Misdirected | Self::TlsPolicy => StatusCode::MISDIRECTED_REQUEST,
-            Self::ClientCertRequired | Self::JwtForbidden { .. } | Self::OidcForbidden { .. } => {
-                StatusCode::FORBIDDEN
-            }
-            Self::JwtUnauthorized { .. } | Self::OidcRejected { .. } => StatusCode::UNAUTHORIZED,
+            Self::ClientCertRequired
+            | Self::JwtForbidden { .. }
+            | Self::OidcForbidden { .. }
+            | Self::IntrospectionForbidden => StatusCode::FORBIDDEN,
+            Self::JwtUnauthorized { .. }
+            | Self::OidcRejected { .. }
+            | Self::ApiKeyUnauthorized
+            | Self::IntrospectionUnauthorized
+            | Self::ClientCredentialsUnauthorized
+            | Self::LdapUnauthorized => StatusCode::UNAUTHORIZED,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::ApiRetired => StatusCode::GONE,
             Self::Conflict(_) => StatusCode::CONFLICT,
@@ -312,6 +355,9 @@ impl AppError {
             | Self::JwtUnavailable
             | Self::OidcUnavailable { .. }
             | Self::OidcBusy
+            | Self::IntrospectionUnavailable
+            | Self::IdpSaturated
+            | Self::LdapUnavailable
             | Self::LimiterBusy
             | Self::RateLimiterUnavailable
             | Self::InflightStoreUnavailable
@@ -328,7 +374,8 @@ impl AppError {
             Self::HeadersTooLarge => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             Self::UpstreamResponseTooLarge
             | Self::GuardResponseUnreadable
-            | Self::UpstreamResponseUnscannable => StatusCode::BAD_GATEWAY,
+            | Self::UpstreamResponseUnscannable
+            | Self::TokenEndpointUnavailable => StatusCode::BAD_GATEWAY,
             Self::GuardBlocked { .. } | Self::ContentBlocked(_) => StatusCode::FORBIDDEN,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::Fastcgi(failure) => failure.status(),
@@ -356,6 +403,7 @@ impl AppError {
             | Self::AuthBusy
             | Self::AuthSaturated
             | Self::AuthorizerSaturated
+            | Self::IdpSaturated
             | Self::PluginSaturated
             | Self::GuardSaturated
             | Self::AuthOverBudget
@@ -398,6 +446,7 @@ impl AppError {
                 | Self::AuthBusy
                 | Self::AuthSaturated
                 | Self::AuthorizerSaturated
+                | Self::IdpSaturated
                 | Self::PluginSaturated
                 | Self::GuardSaturated
                 | Self::OidcBusy
@@ -445,6 +494,15 @@ impl AppError {
             Self::AuthOverBudget => "auth_over_budget",
             Self::JwtUnauthorized { reason } | Self::JwtForbidden { reason } => reason,
             Self::JwtUnavailable => "jwks_unavailable",
+            Self::ApiKeyUnauthorized => "api_key_unauthorized",
+            Self::IntrospectionUnauthorized => "introspection_unauthorized",
+            Self::IntrospectionForbidden => "introspection_forbidden",
+            Self::IntrospectionUnavailable => "introspection_unavailable",
+            Self::IdpSaturated => "idp_saturated",
+            Self::ClientCredentialsUnauthorized => "client_credentials_unauthorized",
+            Self::TokenEndpointUnavailable => "token_endpoint_unavailable",
+            Self::LdapUnauthorized => "ldap_unauthorized",
+            Self::LdapUnavailable => "ldap_unavailable",
             Self::OidcBadCallback { reason }
             | Self::OidcRejected { reason }
             | Self::OidcForbidden { reason }

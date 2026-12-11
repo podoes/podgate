@@ -385,7 +385,10 @@ fn without_cookie(value: &HeaderValue, wanted: &str) -> Option<HeaderValue> {
 
 /// Removes the query parameters of `request` whose (decoded) name `is_credential` says is one,
 /// keeping every other piece of the query as it was written.
-fn strip_query_params(request: &mut RequestHeader, is_credential: impl Fn(&str) -> bool) {
+pub(in crate::middleware) fn strip_query_params(
+    request: &mut RequestHeader,
+    is_credential: impl Fn(&str) -> bool,
+) {
     let Some(query) = request.uri.query() else {
         return;
     };
@@ -439,6 +442,11 @@ impl Credentials {
                     }
                 }
                 Some(Stage::Oidc(auth)) => found.callbacks.push(auth.callback_path().into()),
+                Some(Stage::ApiKey(auth)) => match auth.credential_places() {
+                    (Some(name), _) => found.query.push(name.into()),
+                    (_, Some(name)) => found.headers.push(name.clone()),
+                    _ => {}
+                },
                 _ => {}
             }
         }
@@ -556,6 +564,50 @@ impl State {
 
 fn invalid(message: impl std::fmt::Display) -> Invalid {
     Invalid::new("invalid_middleware", format!("jwt_auth: {message}"))
+}
+
+/// Checks a `forward_claims` map (claim name to the header it is copied into) and returns it as a
+/// list. `token_headers` are the headers the credential itself arrives in: no claim may be written
+/// there. `invalid` builds the error of the calling kind from a message.
+///
+/// # Errors
+///
+/// `invalid_middleware` for too many entries, a name that is not a header, one that frames the
+/// message, belongs to the connection or holds the credential, or one header written from two
+/// claims.
+pub(in crate::middleware) fn check_forward_claims(
+    forward_claims: BTreeMap<String, String>,
+    token_headers: &[&HeaderName],
+    invalid: impl Fn(String) -> Invalid,
+) -> Result<Vec<(Box<str>, HeaderName)>, Invalid> {
+    if forward_claims.len() > MAX_ENTRIES {
+        return Err(invalid(format!(
+            "`forward_claims` has more than {MAX_ENTRIES} entries"
+        )));
+    }
+    let mut forward: Vec<(Box<str>, HeaderName)> = Vec::with_capacity(forward_claims.len());
+    for (claim, header) in forward_claims {
+        let name = HeaderName::from_bytes(header.as_bytes())
+            .map_err(|_| invalid(format!("`forward_claims`: {header:?} is not a header name")))?;
+        if claim.is_empty()
+            || forward_auth::reserved(&name)
+            || name == AUTHORIZATION
+            || name == COOKIE
+            || name == HOST
+            || token_headers.contains(&&name)
+        {
+            return Err(invalid(format!(
+                "`forward_claims`: {header:?} cannot carry a claim: it frames the message, belongs to the connection, is written by podgate or holds the token"
+            )));
+        }
+        if forward.iter().any(|(_, taken)| *taken == name) {
+            return Err(invalid(format!(
+                "`forward_claims` writes header {name} from two claims"
+            )));
+        }
+        forward.push((claim.into_boxed_str(), name));
+    }
+    Ok(forward)
 }
 
 /// Reads a `required_claims` setting: at most [`MAX_ENTRIES`] claims, each with a name and 1 to
@@ -855,37 +907,16 @@ impl Kind for JwtAuth {
             }
             sources.push(source);
         }
-        if config.forward_claims.len() > MAX_ENTRIES {
-            return Err(invalid(format!(
-                "`forward_claims` has more than {MAX_ENTRIES} entries"
-            )));
-        }
-        let mut forward: Vec<(Box<str>, HeaderName)> =
-            Vec::with_capacity(config.forward_claims.len());
-        for (claim, header) in config.forward_claims {
-            let name = HeaderName::from_bytes(header.as_bytes()).map_err(|_| {
-                invalid(format!("`forward_claims`: {header:?} is not a header name"))
-            })?;
-            if claim.is_empty()
-                || forward_auth::reserved(&name)
-                || name == AUTHORIZATION
-                || name == COOKIE
-                || name == HOST
-                || sources.iter().any(
-                    |source| matches!(source, Source::Header { name: used, .. } if *used == name),
-                )
-            {
-                return Err(invalid(format!(
-                    "`forward_claims`: {header:?} cannot carry a claim: it frames the message, belongs to the connection, is written by podgate or holds the token"
-                )));
-            }
-            if forward.iter().any(|(_, taken)| *taken == name) {
-                return Err(invalid(format!(
-                    "`forward_claims` writes header {name} from two claims"
-                )));
-            }
-            forward.push((claim.into_boxed_str(), name));
-        }
+        let token_headers: Vec<&HeaderName> = sources
+            .iter()
+            .filter_map(|source| match source {
+                Source::Header { name, .. } => Some(name),
+                _ => None,
+            })
+            .collect();
+        let forward = check_forward_claims(config.forward_claims, &token_headers, |message| {
+            invalid(message)
+        })?;
         let refresh_secs = config
             .jwks_refresh_secs
             .unwrap_or(jwks::REFRESH_DEFAULT)

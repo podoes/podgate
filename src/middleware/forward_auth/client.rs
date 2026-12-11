@@ -209,6 +209,36 @@ impl Client {
         }
     }
 
+    /// Opens a connection to the server `route` names, on behalf of its tenant, with `wait` (at
+    /// most the ceiling) as its connect, read and write timeout. The exact address about to be
+    /// dialled is checked against the upstream policy every time; a host name resolves here and
+    /// nowhere else. The caller bounds the whole exchange.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`]: the name does not resolve, the policy refuses every address, or the
+    /// connection fails.
+    pub(in crate::middleware) async fn dial(
+        &self,
+        route: &Route<'_>,
+        wait: Duration,
+    ) -> Result<pingora::protocols::Stream, Failure> {
+        let wait = wait.min(self.ceiling);
+        let ip = route.address().await?;
+        let mut peer = Upstream {
+            server: route.server,
+            transport: route.transport,
+        }
+        .peer();
+        peer._address = PeerAddr::Inet(SocketAddr::new(ip, route.server.addr.port()));
+        peer.options.connection_timeout = Some(wait);
+        peer.options.read_timeout = Some(wait);
+        peer.options.write_timeout = Some(wait);
+        Box::pin(self.connector.new_stream(&peer))
+            .await
+            .map_err(|err| Failure::Connect(err.to_string().into()))
+    }
+
     /// Sends `request` (a complete request head, and the body when it has one) to the server
     /// `route` names, on behalf of its tenant, and reads the answer.
     ///
@@ -247,21 +277,7 @@ impl Client {
     ) -> Result<Answer, Failure> {
         let wait = wait.min(self.ceiling);
         let exchange = async {
-            // The exact address about to be dialled, every time; a name resolves here and
-            // nowhere else.
-            let ip = route.address().await?;
-            let mut peer = Upstream {
-                server: route.server,
-                transport: route.transport,
-            }
-            .peer();
-            peer._address = PeerAddr::Inet(SocketAddr::new(ip, route.server.addr.port()));
-            peer.options.connection_timeout = Some(wait);
-            peer.options.read_timeout = Some(wait);
-            peer.options.write_timeout = Some(wait);
-            let mut stream = Box::pin(self.connector.new_stream(&peer))
-                .await
-                .map_err(|err| Failure::Connect(err.to_string().into()))?;
+            let mut stream = self.dial(route, wait).await?;
             exchange(&mut stream, request, max_body, until).await
         };
         timeout(wait, exchange)

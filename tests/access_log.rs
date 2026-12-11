@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use common::{Podgate, TestCert, Upstream, app, serving, snapshot};
+use common::{Podgate, TestCert, Upstream, app, serving, snapshot, with_middleware};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
@@ -715,4 +715,45 @@ async fn access_log_common_format() {
         "dd/Mon/yyyy:hh:mm:ss +0000, got {time}"
     );
     assert_eq!(rest, "\"GET /p HTTP/1.1\" 200 5", "no query, status, bytes");
+}
+
+/// A key read from the query is a credential: the log shows the parameter's name and never its
+/// value, though nothing in the log's own settings names it.
+#[tokio::test]
+async fn access_log_hides_an_api_key_read_from_the_query() {
+    let dir = Dir::new();
+    let log = dir.file("access.log");
+    let podgate =
+        Podgate::start_with_env(&[("ACCESS_LOG_FILE", log.to_str().expect("utf-8 path"))]).await;
+    let upstream = Upstream::start("hello").await;
+    // SHA-256 of "test".
+    let hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let guarded = with_middleware(
+        app("a.test", &["a.test"], &[serving("r1", upstream.addr)]),
+        "keys",
+        "api_key",
+        json!({"key_source": {"query": "api_key"}, "keys": [{"id": "ci", "sha256": hash}]}),
+    );
+    let mut pushed = snapshot(1, &[guarded]);
+    pushed["observability"] =
+        json!({ "access_log": { "fields": { "names": { "query": "keep" } } } });
+    let response = podgate.push_snapshot(&pushed).await;
+    assert_eq!(response.status, 200, "{response:?}");
+
+    let ok = podgate.get("a.test", "/p?x=1&api_key=test").await;
+    assert_eq!(ok.status, 200, "{ok:?}");
+    let refused = podgate
+        .get("a.test", "/p?x=1&api_key=wrong-key-value")
+        .await;
+    assert_eq!(refused.status, 401, "{refused:?}");
+    let lines = wait_for(&log, 2).await;
+    // A key that passed is removed from the request before the log sees it; one that failed is
+    // still in it, and is the one to hide.
+    assert_eq!(parse(&lines[0])["query"], "x=1");
+    assert_eq!(parse(&lines[1])["query"], "x=1&api_key=[redacted]");
+    let text = lines.join("\n");
+    assert!(
+        !text.contains("wrong-key-value") && !text.contains("api_key=test"),
+        "{text}"
+    );
 }

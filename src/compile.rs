@@ -310,6 +310,33 @@ pub(crate) fn build(snapshot: &Snapshot, context: &CompileContext) -> Result<Bui
                     invalid,
                 ));
             }
+            if let Stage::Oauth2Introspection(auth) = &named.stage
+                && let Err(invalid) = auth.check_budget(&app.tenant, max_buffer_bytes)
+            {
+                rejected.push(Rejected::new(
+                    app,
+                    format!("middleware {}", named.name),
+                    invalid,
+                ));
+            }
+            if let Stage::Oauth2ClientCredentials(auth) = &named.stage
+                && let Err(invalid) = auth.check_budget(&app.tenant, max_buffer_bytes)
+            {
+                rejected.push(Rejected::new(
+                    app,
+                    format!("middleware {}", named.name),
+                    invalid,
+                ));
+            }
+            if let Stage::LdapAuth(auth) = &named.stage
+                && let Err(invalid) = auth.check_budget(&app.tenant, max_buffer_bytes)
+            {
+                rejected.push(Rejected::new(
+                    app,
+                    format!("middleware {}", named.name),
+                    invalid,
+                ));
+            }
             if let Stage::McpGateway(gateway) = &named.stage
                 && let Err(invalid) = gateway.check_budget(&app.tenant, max_buffer_bytes)
             {
@@ -917,6 +944,9 @@ fn stages_of(
             match &mut stage {
                 middleware::Stage::ForwardAuth(auth) => auth.bind(resolver),
                 middleware::Stage::Opa(opa) => opa.bind(resolver),
+                middleware::Stage::Oauth2Introspection(auth) => auth.bind(resolver),
+                middleware::Stage::Oauth2ClientCredentials(auth) => auth.bind(resolver),
+                middleware::Stage::LdapAuth(auth) => auth.bind(resolver),
                 middleware::Stage::LlmGuard(guard) => guard.bind(resolver),
                 middleware::Stage::JwtAuth(auth) => auth.bind(resolver),
                 middleware::Stage::Oidc(auth) => auth.bind(skew_secret, resolver)?,

@@ -42,9 +42,11 @@ use podgate_model::{App, Declared};
 
 pub mod add_prefix;
 pub mod ai_token_limit;
+pub mod api_key;
 pub mod basic_auth;
 pub mod buffering;
 pub mod cache;
+mod challenge;
 pub mod circuit_breaker;
 pub mod compress;
 pub mod content_guard;
@@ -55,13 +57,17 @@ pub mod forward_auth;
 pub mod grpc_web;
 mod guard;
 pub mod headers;
+mod idp;
 pub mod in_flight_req;
 pub mod ip_allow_list;
 pub mod jwt_auth;
+pub mod ldap_auth;
 pub mod lifecycle;
 pub(crate) mod limits;
 pub mod llm_guard;
 pub mod mcp;
+pub mod oauth2_client_credentials;
+pub mod oauth2_introspection;
 pub mod oidc;
 pub mod opa;
 pub mod openapi;
@@ -78,6 +84,7 @@ pub mod replace_path;
 pub mod replace_path_regex;
 pub mod respond;
 pub mod retry;
+pub(crate) mod secret;
 pub mod state;
 pub mod strip_prefix;
 pub mod strip_prefix_regex;
@@ -1109,6 +1116,14 @@ kinds! {
 
     "opa" => Opa(opa::Opa),
 
+    "api_key" => ApiKey(api_key::ApiKey),
+
+    "oauth2_introspection" => Oauth2Introspection(oauth2_introspection::Oauth2Introspection),
+
+    "oauth2_client_credentials" => Oauth2ClientCredentials(oauth2_client_credentials::Oauth2ClientCredentials),
+
+    "ldap_auth" => LdapAuth(ldap_auth::LdapAuth),
+
     "llm_guard" => LlmGuard(llm_guard::LlmGuard),
 
     "content_guard" => ContentGuard(content_guard::ContentGuard),
@@ -1195,6 +1210,14 @@ schemas! {
     "oidc" => oidc::Config,
 
     "opa" => opa::Config,
+
+    "api_key" => api_key::Config,
+
+    "oauth2_introspection" => oauth2_introspection::Config,
+
+    "oauth2_client_credentials" => oauth2_client_credentials::Config,
+
+    "ldap_auth" => ldap_auth::Config,
 
     "llm_guard" => llm_guard::Config,
 

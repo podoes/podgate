@@ -61,6 +61,7 @@ use super::jwt_auth::verify::{Algorithm, Algorithms, Failure, KeySet, Token, ver
 use super::jwt_auth::{Want, requirements, strip_cookie};
 use super::portal::pin::{Login, Source};
 use super::redirect::{self, Origin};
+use super::secret::Secret;
 use super::{CompileCx, Flow, Kind, RequestCx, Stage, forward_auth, state};
 use crate::budget::{Escaped, TenantBudget};
 use crate::compile::{Invalid, Rejected};
@@ -112,17 +113,6 @@ pub mod kind {
     pub const ALGORITHM_ADDED: &str = "oidc_algorithm_added";
     /// Another issuer or another client is trusted.
     pub const PROVIDER_CHANGED: &str = "oidc_provider_changed";
-}
-
-/// A secret. `Debug` shows nothing of it.
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-struct Secret(String);
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[redacted]")
-    }
 }
 
 /// The `SameSite` attribute of the session cookie.
@@ -948,11 +938,7 @@ impl Oidc {
             budget,
             token: &provider.token,
             client_id: &self.0.client_id,
-            client_secret: self
-                .0
-                .client_secret
-                .as_ref()
-                .map(|secret| secret.0.as_str()),
+            client_secret: self.0.client_secret.as_ref().map(|secret| secret.expose()),
             code: &code,
             verifier: flow.verifier(),
             redirect_uri: &redirect_uri,
@@ -1075,7 +1061,9 @@ impl Kind for Oidc {
         let discovery = document_url(&config.issuer).map_err(invalid)?;
         let transport = transport_of(cx.app, config.transport.as_deref(), discovery.server.tls)?;
         if config.client_secret.as_ref().is_some_and(|secret| {
-            secret.0.is_empty() || secret.0.len() > 4 * MAX_NAME || redirect::has_control(&secret.0)
+            secret.expose().is_empty()
+                || secret.expose().len() > 4 * MAX_NAME
+                || redirect::has_control(secret.expose())
         }) {
             return Err(invalid(
                 "`client_secret` is not empty and has no control character",

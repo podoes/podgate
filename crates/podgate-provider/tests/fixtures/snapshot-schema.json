@@ -1810,6 +1810,99 @@
       "title": "Config",
       "type": "object"
     },
+    "middleware.api_key": {
+      "additionalProperties": false,
+      "description": "The configuration of an `api_key` middleware.",
+      "properties": {
+        "forward_id_header": {
+          "default": null,
+          "description": "A header that carries the key's id to the upstream.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key_source": {
+          "additionalProperties": false,
+          "description": "Where the key is read from: exactly one of `header`, `query` or `bearer`. Not named `source`,\nwhich the rate limit kinds use for a different shape (the CRD generator keeps the value\nlimits of a field name only while every kind describes it alike).",
+          "properties": {
+            "bearer": {
+              "default": null,
+              "description": "`true`: the key is the token of `Authorization: Bearer`.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "header": {
+              "default": null,
+              "description": "A request header that holds the key.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "query": {
+              "default": null,
+              "description": "A query parameter that holds the key.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "keys": {
+          "description": "1 to 10000 keys.",
+          "items": {
+            "additionalProperties": false,
+            "description": "One accepted key.",
+            "properties": {
+              "claims": {
+                "additionalProperties": true,
+                "default": {},
+                "description": "Claims added to the request's claims when this key is presented.",
+                "type": "object"
+              },
+              "id": {
+                "description": "A name for the key, unique in the stage. It becomes the `sub` claim.",
+                "type": "string"
+              },
+              "sha256": {
+                "description": "The lower-case hex SHA-256 of the key.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "sha256"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "remove_key": {
+          "default": true,
+          "description": "Remove the key from the request before the upstream sees it. Default `true`.",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "api_key"
+        }
+      },
+      "required": [
+        "key_source",
+        "keys",
+        "name",
+        "type"
+      ],
+      "title": "Config",
+      "type": "object"
+    },
     "middleware.basic_auth": {
       "additionalProperties": false,
       "description": "The configuration of a `basic_auth` middleware.",
@@ -3327,6 +3420,111 @@
       "title": "Config",
       "type": "object"
     },
+    "middleware.ldap_auth": {
+      "additionalProperties": false,
+      "description": "The configuration of an `ldap_auth` middleware.",
+      "properties": {
+        "address": {
+          "description": "`ldap://host[:port]` or `ldaps://host[:port]`. StartTLS is not offered.",
+          "type": "string"
+        },
+        "attribute": {
+          "description": "The attribute that holds the user name, such as `uid`.",
+          "type": "string"
+        },
+        "base_dn": {
+          "description": "The entry the users are under.",
+          "type": "string"
+        },
+        "bind_dn": {
+          "default": null,
+          "description": "The service account of search mode.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bind_password": {
+          "description": "The service account's password.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cache_secs": {
+          "default": null,
+          "description": "Seconds a success is kept, 0 to 3600. Default 0: no cache.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "forward_username_header": {
+          "default": null,
+          "description": "A header that carries the user name to the upstream.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_concurrent": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "remove_authorization": {
+          "default": true,
+          "description": "Remove `Authorization` before the upstream sees it. Default `true`.",
+          "type": "boolean"
+        },
+        "search_filter": {
+          "default": null,
+          "description": "An RFC 4515 filter every user must also match, such as `(objectClass=person)`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout_ms": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "transport": {
+          "default": null,
+          "description": "A transport of the app that holds the directory's CA, SNI and client certificate.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "const": "ldap_auth"
+        }
+      },
+      "required": [
+        "address",
+        "base_dn",
+        "attribute",
+        "name",
+        "type"
+      ],
+      "title": "Config",
+      "type": "object"
+    },
     "middleware.llm_guard": {
       "additionalProperties": false,
       "description": "The configuration of an `llm_guard` middleware.",
@@ -3565,6 +3763,231 @@
       "title": "Config",
       "type": "object"
     },
+    "middleware.oauth2_client_credentials": {
+      "additionalProperties": false,
+      "description": "The configuration of an `oauth2_client_credentials` middleware.",
+      "properties": {
+        "audience": {
+          "default": null,
+          "description": "The audience asked for.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "auth_method": {
+          "anyOf": [
+            {
+              "description": "How the client authenticates to the token endpoint.",
+              "oneOf": [
+                {
+                  "const": "header",
+                  "description": "HTTP Basic.",
+                  "type": "string"
+                },
+                {
+                  "const": "body",
+                  "description": "`client_id` and `client_secret` in the form.",
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`header` (default) or `body`."
+        },
+        "client_id": {
+          "default": null,
+          "description": "The client id (`gateway` mode only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_secret": {
+          "description": "The client secret (`gateway` mode only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_concurrent": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mode": {
+          "description": "`gateway` or `client`.",
+          "oneOf": [
+            {
+              "const": "gateway",
+              "description": "podgate holds the credentials.",
+              "type": "string"
+            },
+            {
+              "const": "client",
+              "description": "The caller sends them.",
+              "type": "string"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "scopes": {
+          "default": [],
+          "description": "Scopes asked for.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout_ms": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "token_url": {
+          "description": "The token endpoint, `http://` or `https://`.",
+          "type": "string"
+        },
+        "transport": {
+          "default": null,
+          "description": "A transport of the app that holds the endpoint's CA, SNI and client certificate.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "const": "oauth2_client_credentials"
+        }
+      },
+      "required": [
+        "token_url",
+        "mode",
+        "name",
+        "type"
+      ],
+      "title": "Config",
+      "type": "object"
+    },
+    "middleware.oauth2_introspection": {
+      "additionalProperties": false,
+      "description": "The configuration of an `oauth2_introspection` middleware.",
+      "properties": {
+        "address": {
+          "description": "The introspection endpoint, `http://` or `https://`.",
+          "type": "string"
+        },
+        "audience": {
+          "default": null,
+          "description": "An audience the token's `aud` must hold.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cache_secs": {
+          "default": null,
+          "description": "Seconds an answer is kept, 0 to 3600. Default 0: no cache.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "client_id": {
+          "default": null,
+          "description": "The client id of podgate at the authorization server.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_secret": {
+          "description": "The client secret; with it the call authenticates with HTTP Basic.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "forward_claims": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Claim name to the request header it is copied into.",
+          "type": "object"
+        },
+        "max_concurrent": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "required_scopes": {
+          "default": [],
+          "description": "Scopes the token must have.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout_ms": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "token_type_hint": {
+          "default": null,
+          "description": "`access_token` or `refresh_token`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transport": {
+          "default": null,
+          "description": "A transport of the app that holds the endpoint's CA, SNI and client certificate.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "const": "oauth2_introspection"
+        }
+      },
+      "required": [
+        "address",
+        "name",
+        "type"
+      ],
+      "title": "Config",
+      "type": "object"
+    },
     "middleware.oidc": {
       "additionalProperties": false,
       "description": "The configuration of an `oidc` middleware.",
@@ -3593,7 +4016,7 @@
           "type": "string"
         },
         "client_secret": {
-          "description": "A secret. `Debug` shows nothing of it.",
+          "description": "A secret string from a snapshot.",
           "type": [
             "string",
             "null"
@@ -6362,6 +6785,7 @@
     "middleware": {
       "add_prefix": "#/$defs/middleware.add_prefix",
       "ai_token_limit": "#/$defs/middleware.ai_token_limit",
+      "api_key": "#/$defs/middleware.api_key",
       "basic_auth": "#/$defs/middleware.basic_auth",
       "buffering": "#/$defs/middleware.buffering",
       "cache": "#/$defs/middleware.cache",
@@ -6377,8 +6801,11 @@
       "in_flight_req": "#/$defs/middleware.in_flight_req",
       "ip_allow_list": "#/$defs/middleware.ip_allow_list",
       "jwt_auth": "#/$defs/middleware.jwt_auth",
+      "ldap_auth": "#/$defs/middleware.ldap_auth",
       "llm_guard": "#/$defs/middleware.llm_guard",
       "mcp_gateway": "#/$defs/middleware.mcp_gateway",
+      "oauth2_client_credentials": "#/$defs/middleware.oauth2_client_credentials",
+      "oauth2_introspection": "#/$defs/middleware.oauth2_introspection",
       "oidc": "#/$defs/middleware.oidc",
       "opa": "#/$defs/middleware.opa",
       "openapi": "#/$defs/middleware.openapi",

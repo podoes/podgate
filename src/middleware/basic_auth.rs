@@ -535,7 +535,7 @@ fn invalid(message: impl fmt::Display) -> Invalid {
 }
 
 /// `user:password` out of an `Authorization` value, when it is a well-formed Basic credential.
-fn credentials(value: &[u8]) -> Option<(String, String)> {
+pub(in crate::middleware) fn credentials(value: &[u8]) -> Option<(String, String)> {
     if value.len() > MAX_HEADER_BYTES {
         return None;
     }
