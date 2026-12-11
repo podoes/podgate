@@ -459,6 +459,10 @@ fn pem_body(pem: &str) -> String {
 
 /// `PORTAL_APPS` for the fixture's app `t1/a`, which declares a `portal` middleware. The pin is
 /// the operator's and lives in the environment: no overview answer may show a part of it.
+/// A secret in the `config` of the planted `http_wasm`, which only the plugin's own `get_config` may
+/// return.
+const HTTP_WASM_TOKEN: &str = "tok-planted-http-wasm-4d1";
+
 /// The provider key the planted `ai_gateway` credential holds, in a file the operator names.
 const AI_KEY: &str = "sk-planted-ai-key-4d1";
 
@@ -479,6 +483,7 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
     .expect("valid WAT");
     let wasm = STANDARD.encode(module);
     plants.extend([wasm.clone(), wasm[40..72].to_owned()]);
+    plants.push(HTTP_WASM_TOKEN.to_owned());
 
     let password = plant("basic-password");
     let hash = bcrypt::hash(&password, 10).expect("bcrypt hash");
@@ -678,6 +683,10 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
             json!({"rules": [{"name": "planted", "pattern": guard_pattern, "action": "redact"}]}),
         ),
         (
+            "http_wasm",
+            json!({"plugin": "planted", "config": {"token": HTTP_WASM_TOKEN}}),
+        ),
+        (
             "ai_gateway",
             json!({"provider": "openai", "credential": "planted", "model": "gpt-planted"}),
         ),
@@ -756,6 +765,26 @@ fn planted_credentials() -> String {
     let file = dir.join("credentials.json");
     let credentials = json!({"planted": {"key_file": dir.join("provider-key"), "tenants": ["t1"]}});
     std::fs::write(&file, credentials.to_string()).expect("write the credentials file");
+    file.to_string_lossy().into_owned()
+}
+
+/// The operator's `HTTP_WASM_PLUGINS_FILE` for the planted snapshot: the plugin `planted`, whose
+/// module path no overview may show. Returns the path of the list.
+fn planted_http_wasm() -> String {
+    let dir = std::env::temp_dir().join(format!("podgate-overview-wasm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the plugins directory");
+    let module = dir.join("planted-module-4d1.wasm");
+    let wasm = wat::parse_str(
+        r#"(module
+          (memory (export "memory") 1)
+          (func (export "handle_request") (result i64) (i64.const 1)))"#,
+    )
+    .expect("valid WAT");
+    std::fs::write(&module, wasm).expect("write the module");
+    let file = dir.join("plugins.json");
+    let plugins =
+        json!({"planted": {"path": module, "tenants": ["t1"], "max_memory_bytes": 524_288}});
+    std::fs::write(&file, plugins.to_string()).expect("write the plugins file");
     file.to_string_lossy().into_owned()
 }
 
@@ -851,12 +880,14 @@ async fn overview_redacts_secrets() {
     let stores = planted_stores();
     let waf = planted_waf();
     let credentials = planted_credentials();
+    let http_wasm = planted_http_wasm();
     let (plugins, _plugin) = planted_plugins().await;
     let podgate = Podgate::start_with_env(&[
         ("RATE_LIMIT_STORES_FILE", &stores),
         ("PLUGINS_FILE", &plugins),
         ("WAF_RULESETS_FILE", &waf),
         ("AI_CREDENTIALS_FILE", &credentials),
+        ("HTTP_WASM_PLUGINS_FILE", &http_wasm),
         ("PORTAL_APPS", PORTAL_PIN),
     ])
     .await;
@@ -870,6 +901,7 @@ async fn overview_redacts_secrets() {
         "tests/fixtures/waf/rules.conf".to_owned(),
         AI_KEY.to_owned(),
         "provider-key".to_owned(),
+        "planted-module-4d1".to_owned(),
     ]);
     push(&podgate, &pushed).await;
 
@@ -973,12 +1005,14 @@ async fn every_describe_is_secret_free() {
     let stores = planted_stores();
     let waf = planted_waf();
     let credentials = planted_credentials();
+    let http_wasm = planted_http_wasm();
     let (plugins, _plugin) = planted_plugins().await;
     let podgate = Podgate::start_with_env(&[
         ("RATE_LIMIT_STORES_FILE", &stores),
         ("PLUGINS_FILE", &plugins),
         ("WAF_RULESETS_FILE", &waf),
         ("AI_CREDENTIALS_FILE", &credentials),
+        ("HTTP_WASM_PLUGINS_FILE", &http_wasm),
         ("PORTAL_APPS", PORTAL_PIN),
     ])
     .await;

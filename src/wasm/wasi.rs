@@ -17,9 +17,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use wasmtime::{Caller, Linker};
+use wasmtime::{Caller, FuncType, Linker, Val, ValType};
 
-use super::{HostState, emit, memory, region};
+use super::{Logging, memory, region};
 
 /// The import module of these functions.
 pub(super) const MODULE: &str = "wasi_snapshot_preview1";
@@ -38,6 +38,104 @@ pub(super) const IMPORTS: [&str; 10] = [
     "fd_write",
 ];
 
+/// Functions a Go or TinyGo runtime imports and a plugin never needs, with their types: an
+/// `http_wasm` plugin may import them, and each answers `ENOSYS`, as a WASI host with no
+/// file system does. `fd_prestat_get` answers `EBADF`, which a runtime reads as "no
+/// preopened directory". The `wasm` kind imports none of them. No `sock_*` function is here.
+const UNAVAILABLE: [(&str, &[ValType]); 16] = [
+    ("fd_close", &[ValType::I32]),
+    ("fd_fdstat_get", &[ValType::I32, ValType::I32]),
+    ("fd_fdstat_set_flags", &[ValType::I32, ValType::I32]),
+    ("fd_filestat_get", &[ValType::I32, ValType::I32]),
+    ("fd_prestat_get", &[ValType::I32, ValType::I32]),
+    (
+        "fd_prestat_dir_name",
+        &[ValType::I32, ValType::I32, ValType::I32],
+    ),
+    (
+        "fd_pread",
+        &[
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I64,
+            ValType::I32,
+        ],
+    ),
+    (
+        "fd_read",
+        &[ValType::I32, ValType::I32, ValType::I32, ValType::I32],
+    ),
+    (
+        "fd_readdir",
+        &[
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I64,
+            ValType::I32,
+        ],
+    ),
+    (
+        "fd_seek",
+        &[ValType::I32, ValType::I64, ValType::I32, ValType::I32],
+    ),
+    (
+        "path_filestat_get",
+        &[
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+        ],
+    ),
+    (
+        "path_open",
+        &[
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I64,
+            ValType::I64,
+            ValType::I32,
+            ValType::I32,
+        ],
+    ),
+    (
+        "path_readlink",
+        &[
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+        ],
+    ),
+    (
+        "path_remove_directory",
+        &[ValType::I32, ValType::I32, ValType::I32],
+    ),
+    (
+        "path_unlink_file",
+        &[ValType::I32, ValType::I32, ValType::I32],
+    ),
+    (
+        "poll_oneoff",
+        &[ValType::I32, ValType::I32, ValType::I32, ValType::I32],
+    ),
+];
+
+/// Whether `name` is one of [`UNAVAILABLE`].
+pub(super) fn is_unavailable(name: &str) -> bool {
+    UNAVAILABLE
+        .iter()
+        .any(|(unavailable, _)| *unavailable == name)
+}
+
 /// WASI `errno` values returned.
 mod errno {
     pub(super) const SUCCESS: i32 = 0;
@@ -45,27 +143,50 @@ mod errno {
     pub(super) const FAULT: i32 = 21;
     pub(super) const INVAL: i32 = 28;
     pub(super) const IO: i32 = 29;
+    pub(super) const NOSYS: i32 = 52;
+}
+
+/// Defines every [`UNAVAILABLE`] function.
+pub(super) fn link_unavailable<T: 'static>(linker: &mut Linker<T>) -> wasmtime::Result<()> {
+    for (name, params) in UNAVAILABLE {
+        let answer = if name == "fd_prestat_get" {
+            errno::BADF
+        } else {
+            errno::NOSYS
+        };
+        let ty = FuncType::new(linker.engine(), params.iter().cloned(), [ValType::I32]);
+        linker.func_new(MODULE, name, ty, move |_, _, results| {
+            results[0] = Val::I32(answer);
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 /// Most `iovec`s one `fd_write` may pass (POSIX `IOV_MAX`).
 const IOV_MAX: u32 = 1024;
 
-pub(super) fn link(linker: &mut Linker<HostState>) -> wasmtime::Result<()> {
-    linker.func_wrap(MODULE, "clock_time_get", clock_time_get)?;
-    linker.func_wrap(MODULE, "clock_res_get", clock_res_get)?;
-    linker.func_wrap(MODULE, "random_get", random_get)?;
-    linker.func_wrap(MODULE, "proc_exit", proc_exit)?;
-    linker.func_wrap(MODULE, "environ_sizes_get", empty_sizes)?;
-    linker.func_wrap(MODULE, "environ_get", empty_list)?;
-    linker.func_wrap(MODULE, "args_sizes_get", empty_sizes)?;
-    linker.func_wrap(MODULE, "args_get", empty_list)?;
+/// What a guest's state must give the stubs: the run's log budget and clock.
+pub(super) trait Host: AsRef<Logging> + AsMut<Logging> + Send + 'static {}
+
+impl<T: AsRef<Logging> + AsMut<Logging> + Send + 'static> Host for T {}
+
+pub(super) fn link<T: Host>(linker: &mut Linker<T>) -> wasmtime::Result<()> {
+    linker.func_wrap(MODULE, "clock_time_get", clock_time_get::<T>)?;
+    linker.func_wrap(MODULE, "clock_res_get", clock_res_get::<T>)?;
+    linker.func_wrap(MODULE, "random_get", random_get::<T>)?;
+    linker.func_wrap(MODULE, "proc_exit", proc_exit::<T>)?;
+    linker.func_wrap(MODULE, "environ_sizes_get", empty_sizes::<T>)?;
+    linker.func_wrap(MODULE, "environ_get", empty_list::<T>)?;
+    linker.func_wrap(MODULE, "args_sizes_get", empty_sizes::<T>)?;
+    linker.func_wrap(MODULE, "args_get", empty_list::<T>)?;
     linker.func_wrap(MODULE, "sched_yield", sched_yield)?;
-    linker.func_wrap(MODULE, "fd_write", fd_write)?;
+    linker.func_wrap(MODULE, "fd_write", fd_write::<T>)?;
     Ok(())
 }
 
 /// Copies `bytes` to guest memory at `at`; the WASI errno.
-fn put(caller: &mut Caller<'_, HostState>, at: u32, bytes: &[u8]) -> i32 {
+fn put<T>(caller: &mut Caller<'_, T>, at: u32, bytes: &[u8]) -> i32 {
     let Some(memory) = memory(caller) else {
         return errno::FAULT;
     };
@@ -82,26 +203,26 @@ fn put(caller: &mut Caller<'_, HostState>, at: u32, bytes: &[u8]) -> i32 {
     }
 }
 
-fn clock_time_get(mut caller: Caller<'_, HostState>, id: u32, _precision: u64, out: u32) -> i32 {
+fn clock_time_get<T: Host>(mut caller: Caller<'_, T>, id: u32, _precision: u64, out: u32) -> i32 {
     let nanos = match id {
         0 => SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos()),
-        1..=3 => caller.data().started.elapsed().as_nanos(),
+        1..=3 => caller.data().as_ref().elapsed().as_nanos(),
         _ => return errno::INVAL,
     };
     let nanos = u64::try_from(nanos).unwrap_or(u64::MAX);
     put(&mut caller, out, &nanos.to_le_bytes())
 }
 
-fn clock_res_get(mut caller: Caller<'_, HostState>, id: u32, out: u32) -> i32 {
+fn clock_res_get<T>(mut caller: Caller<'_, T>, id: u32, out: u32) -> i32 {
     if id > 3 {
         return errno::INVAL;
     }
     put(&mut caller, out, &1_u64.to_le_bytes())
 }
 
-fn random_get(mut caller: Caller<'_, HostState>, buf: u32, len: u32) -> i32 {
+fn random_get<T>(mut caller: Caller<'_, T>, buf: u32, len: u32) -> i32 {
     let Some(memory) = memory(&mut caller) else {
         return errno::FAULT;
     };
@@ -119,12 +240,24 @@ fn random_get(mut caller: Caller<'_, HostState>, buf: u32, len: u32) -> i32 {
     }
 }
 
-fn proc_exit(_caller: Caller<'_, HostState>, code: i32) -> wasmtime::Result<()> {
-    Err(wasmtime::format_err!("the filter called proc_exit({code})"))
+/// What `proc_exit` traps with, so a host can tell a guest that finished from one that failed.
+#[derive(Debug)]
+pub(super) struct Exit(pub(super) i32);
+
+impl std::fmt::Display for Exit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the filter called proc_exit({})", self.0)
+    }
+}
+
+impl std::error::Error for Exit {}
+
+fn proc_exit<T>(_caller: Caller<'_, T>, code: i32) -> wasmtime::Result<()> {
+    Err(wasmtime::Error::new(Exit(code)))
 }
 
 /// `environ_sizes_get` and `args_sizes_get`: zero entries in zero bytes.
-fn empty_sizes(mut caller: Caller<'_, HostState>, count: u32, size: u32) -> i32 {
+fn empty_sizes<T>(mut caller: Caller<'_, T>, count: u32, size: u32) -> i32 {
     let first = put(&mut caller, count, &0_u32.to_le_bytes());
     if first == errno::SUCCESS {
         put(&mut caller, size, &0_u32.to_le_bytes())
@@ -134,7 +267,7 @@ fn empty_sizes(mut caller: Caller<'_, HostState>, count: u32, size: u32) -> i32 
 }
 
 /// `environ_get` and `args_get`: nothing to write.
-fn empty_list(_caller: Caller<'_, HostState>, _pointers: u32, _buffer: u32) -> i32 {
+fn empty_list<T>(_caller: Caller<'_, T>, _pointers: u32, _buffer: u32) -> i32 {
     errno::SUCCESS
 }
 
@@ -160,8 +293,8 @@ fn gather(guest: &[u8], iovs: u32, count: u32, room: usize) -> Option<(Vec<u8>, 
     Some((text, total))
 }
 
-fn fd_write(
-    mut caller: Caller<'_, HostState>,
+fn fd_write<T: Host>(
+    mut caller: Caller<'_, T>,
     fd: u32,
     iovs: u32,
     count: u32,
@@ -178,17 +311,13 @@ fn fd_write(
     };
     let total = {
         let (guest, state) = memory.data_and_store_mut(&mut caller);
-        let Some((text, total)) = gather(guest, iovs, count, state.log_bytes_left) else {
+        let log = state.as_mut();
+        let Some((text, total)) = gather(guest, iovs, count, log.bytes_left) else {
             return errno::FAULT;
         };
         // stdout is info, stderr is warn.
         let cut = usize::try_from(total).is_ok_and(|total| total > text.len());
-        emit(
-            state,
-            if fd == 1 { 2 } else { 3 },
-            text.trim_ascii_end(),
-            cut,
-        );
+        log.emit(if fd == 1 { 2 } else { 3 }, text.trim_ascii_end(), cut);
         total
     };
     put(&mut caller, written, &total.to_le_bytes())

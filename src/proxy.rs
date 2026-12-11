@@ -979,6 +979,18 @@ impl ProxyHttp for Gateway {
                 ctx.capacity_refusal = err.is_capacity_refusal();
                 return Err(respond::abort(session, &err).await);
             }
+            let asked = middleware::http_wasm::run_response(
+                app.stages(),
+                router.chain(),
+                &mut phase,
+                &self.wasm,
+                &mut ctx.chain,
+            )
+            .await;
+            if let Err(err) = asked {
+                ctx.capacity_refusal = err.is_capacity_refusal();
+                return Err(respond::abort(session, &err).await);
+            }
         }
         if let Some(slot) = &ctx.tenant_slot {
             let settings = ctx

@@ -67,6 +67,7 @@ mod mw_digest_auth;
 mod mw_errors;
 mod mw_forward_auth;
 mod mw_headers;
+mod mw_http_wasm;
 mod mw_ip_allow_list;
 mod mw_jwt;
 mod mw_ldap_auth;

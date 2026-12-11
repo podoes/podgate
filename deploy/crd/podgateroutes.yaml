@@ -310,6 +310,13 @@ spec:
                     required:
                     - type
                   - properties:
+                      type:
+                        enum:
+                        - http_wasm
+                    required:
+                    - type
+                    - plugin
+                  - properties:
                       amount:
                         minimum: 0
                       lease_secs:
@@ -859,9 +866,7 @@ spec:
                       nullable: true
                       type: integer
                     config:
-                      description: |-
-                        Passed to the plugin as it is; at most 16 KiB of JSON. The plugin must treat it as
-                        untrusted input.
+                      description: 'What the plugin''s `get_config` returns, as JSON: at most 16 KiB.'
                       x-kubernetes-preserve-unknown-fields: true
                     cors:
                       description: CORS; absent means the middleware does nothing about `Origin`.
@@ -1335,7 +1340,7 @@ spec:
                       nullable: true
                       type: array
                     plugin:
-                      description: The plugin's name in the operator's `PLUGINS_FILE`.
+                      description: The plugin, by the name the operator gave it in `HTTP_WASM_PLUGINS_FILE`.
                       type: string
                     port:
                       description: The port to redirect to; a port that is the scheme's default is not written in the URL.
@@ -1889,6 +1894,7 @@ spec:
                       - forward_auth
                       - grpc_web
                       - headers
+                      - http_wasm
                       - in_flight_req
                       - ip_allow_list
                       - jwt_auth

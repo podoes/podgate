@@ -43,6 +43,23 @@ pub struct RunSlot {
     _charge: Option<BufferGuard>,
 }
 
+/// What a run still holds after its worker is released: the tenant's memory charge, kept for an
+/// instance that outlives the run (`http_wasm` keeps one until the response head).
+#[derive(Debug)]
+pub struct Held {
+    _charge: Option<BufferGuard>,
+}
+
+impl RunSlot {
+    /// Gives the worker back and keeps the memory charge.
+    #[must_use]
+    pub fn release_worker(self) -> Held {
+        Held {
+            _charge: self._charge,
+        }
+    }
+}
+
 impl Executor {
     /// An executor that runs at most `max_concurrent` filters at once; a run waits up to `wait`
     /// for a free worker.

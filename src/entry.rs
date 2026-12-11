@@ -286,6 +286,7 @@ pub struct CompileContext {
     content_classifiers: crate::middleware::content_guard::Classifiers,
     waf_rulesets: crate::middleware::waf::Rulesets,
     ai_credentials: crate::middleware::ai_gateway::Credentials,
+    http_wasm_plugins: crate::middleware::http_wasm::Plugins,
     portal: Arc<crate::middleware::portal::pin::Grants>,
 }
 
@@ -321,6 +322,7 @@ impl CompileContext {
             content_classifiers: crate::middleware::content_guard::Classifiers::default(),
             waf_rulesets: crate::middleware::waf::Rulesets::default(),
             ai_credentials: crate::middleware::ai_gateway::Credentials::default(),
+            http_wasm_plugins: crate::middleware::http_wasm::Plugins::default(),
             portal: Arc::default(),
         }
     }
@@ -543,6 +545,23 @@ impl CompileContext {
     #[must_use]
     pub fn ai_credentials(&self) -> &crate::middleware::ai_gateway::Credentials {
         &self.ai_credentials
+    }
+
+    /// The Traefik WASM plugins an `http_wasm` middleware may name (`HTTP_WASM_PLUGINS_FILE`),
+    /// compiled. Only the operator calls this; a snapshot names a plugin and never holds a module.
+    #[must_use]
+    pub fn with_http_wasm_plugins(
+        mut self,
+        plugins: crate::middleware::http_wasm::Plugins,
+    ) -> Self {
+        self.http_wasm_plugins = plugins;
+        self
+    }
+
+    /// The plugins the compiler checks `http_wasm` middlewares against.
+    #[must_use]
+    pub fn http_wasm_plugins(&self) -> &crate::middleware::http_wasm::Plugins {
+        &self.http_wasm_plugins
     }
 
     /// The apps that may declare a `portal` middleware, with the pin of each one's login

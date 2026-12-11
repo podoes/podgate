@@ -3109,6 +3109,33 @@
       "title": "Config",
       "type": "object"
     },
+    "middleware.http_wasm": {
+      "additionalProperties": false,
+      "description": "The configuration of an `http_wasm` middleware.",
+      "properties": {
+        "config": {
+          "default": null,
+          "description": "What the plugin's `get_config` returns, as JSON: at most 16 KiB."
+        },
+        "name": {
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The plugin, by the name the operator gave it in `HTTP_WASM_PLUGINS_FILE`.",
+          "type": "string"
+        },
+        "type": {
+          "const": "http_wasm"
+        }
+      },
+      "required": [
+        "plugin",
+        "name",
+        "type"
+      ],
+      "title": "Config",
+      "type": "object"
+    },
     "middleware.in_flight_req": {
       "additionalProperties": false,
       "description": "The configuration of an `in_flight_req` middleware.",
@@ -7000,6 +7027,7 @@
       "forward_auth": "#/$defs/middleware.forward_auth",
       "grpc_web": "#/$defs/middleware.grpc_web",
       "headers": "#/$defs/middleware.headers",
+      "http_wasm": "#/$defs/middleware.http_wasm",
       "in_flight_req": "#/$defs/middleware.in_flight_req",
       "ip_allow_list": "#/$defs/middleware.ip_allow_list",
       "jwt_auth": "#/$defs/middleware.jwt_auth",

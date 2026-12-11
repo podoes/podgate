@@ -74,9 +74,10 @@
 //! `Pause` without a local response therefore does not stall the request.
 
 mod executor;
+pub mod http_handler;
 mod wasi;
 
-pub use executor::{Executor, RunSlot};
+pub use executor::{Executor, Held, RunSlot};
 
 use std::fmt;
 use std::sync::Arc;
@@ -202,7 +203,7 @@ impl Reason {
 
 /// A request header change a filter made, replayed on the real request after the run.
 #[derive(Debug)]
-enum HeaderOp {
+pub(crate) enum HeaderOp {
     Add(HeaderName, HeaderValue),
     Replace(HeaderName, HeaderValue),
     Remove(HeaderName),
@@ -210,10 +211,10 @@ enum HeaderOp {
 
 /// A response a filter asked for with `proxy_send_local_response`.
 #[derive(Debug)]
-struct LocalResponse {
-    status: StatusCode,
-    headers: Vec<(HeaderName, HeaderValue)>,
-    body: Bytes,
+pub(crate) struct LocalResponse {
+    pub(crate) status: StatusCode,
+    pub(crate) headers: Vec<(HeaderName, HeaderValue)>,
+    pub(crate) body: Bytes,
 }
 
 /// What one filter run decided.
@@ -228,17 +229,84 @@ enum Verdict {
 /// The `Store` data of one run.
 struct HostState {
     limits: StoreLimits,
-    app: Arc<str>,
-    tenant: Arc<str>,
+    log: Logging,
     /// Request headers as the filter sees them, pseudo headers first. Names are lowercase.
     headers: Vec<(String, Vec<u8>)>,
     ops: Vec<HeaderOp>,
     local: Option<LocalResponse>,
-    log_budget: u8,
+}
+
+impl AsRef<Logging> for HostState {
+    fn as_ref(&self) -> &Logging {
+        &self.log
+    }
+}
+
+impl AsMut<Logging> for HostState {
+    fn as_mut(&mut self) -> &mut Logging {
+        &mut self.log
+    }
+}
+
+/// What one run may log, and the clock the WASI stubs read: the part of a run's state every
+/// guest kind shares (`wasm` and `http_wasm`).
+#[derive(Debug)]
+pub(crate) struct Logging {
+    app: Arc<str>,
+    tenant: Arc<str>,
+    lines: u8,
     /// Payload bytes the run may still log.
-    log_bytes_left: usize,
+    bytes_left: usize,
     /// When the run started: the monotonic clock of the WASI stubs counts from here.
     started: Instant,
+}
+
+impl Logging {
+    /// A fresh budget for a run of a filter of `app`, owned by `tenant`.
+    pub(crate) fn new(app: Arc<str>, tenant: Arc<str>) -> Self {
+        Self {
+            app,
+            tenant,
+            lines: MAX_LOG_LINES,
+            bytes_left: MAX_LOG_BYTES,
+            started: Instant::now(),
+        }
+    }
+
+    /// Takes what a log line may carry from the run's budget: the kept prefix of `message` and
+    /// whether anything was cut (`cut` says the caller already cut it). `None` once the run has
+    /// used its lines or its bytes.
+    fn budgeted<'a>(&mut self, message: &'a [u8], cut: bool) -> Option<(&'a [u8], bool)> {
+        if self.lines == 0 || self.bytes_left == 0 {
+            return None;
+        }
+        self.lines -= 1;
+        let keep = message.len().min(self.bytes_left);
+        self.bytes_left -= keep;
+        Some((message.get(..keep)?, cut || keep < message.len()))
+    }
+
+    /// Logs `message` at `level` (`0` trace to `4` error), tagged with the app and tenant,
+    /// within the run's budget.
+    pub(crate) fn emit(&mut self, level: u32, message: &[u8], cut: bool) {
+        let Some((kept, truncated)) = self.budgeted(message, cut) else {
+            return;
+        };
+        let message = String::from_utf8_lossy(kept);
+        let (app, tenant) = (&*self.app, &*self.tenant);
+        match level {
+            0 => tracing::trace!(app, tenant, truncated, "wasm filter: {message}"),
+            1 => tracing::debug!(app, tenant, truncated, "wasm filter: {message}"),
+            2 => tracing::info!(app, tenant, truncated, "wasm filter: {message}"),
+            3 => tracing::warn!(app, tenant, truncated, "wasm filter: {message}"),
+            _ => tracing::error!(app, tenant, truncated, "wasm filter: {message}"),
+        }
+    }
+
+    /// The monotonic clock of the run's guest.
+    pub(crate) fn elapsed(&self) -> std::time::Duration {
+        self.started.elapsed()
+    }
 }
 
 impl HostState {
@@ -320,35 +388,35 @@ impl CompiledFilter {
                 .instances(1)
                 .trap_on_grow_failure(true)
                 .build(),
-            app: Arc::clone(&self.app),
-            tenant: Arc::clone(&self.tenant),
+            log: Logging::new(Arc::clone(&self.app), Arc::clone(&self.tenant)),
             headers,
             ops: Vec::new(),
             local: None,
-            log_budget: MAX_LOG_LINES,
-            log_bytes_left: MAX_LOG_BYTES,
-            started: Instant::now(),
         };
         let mut store = Store::new(self.pre.module().engine(), state);
         store.limiter(|state| &mut state.limits);
         store.set_fuel(self.fuel)?;
         let instance = self.pre.instantiate(&mut store)?;
 
-        call_optional::<(), ()>(instance, &mut store, "_initialize", ())?;
-        call_optional::<(i32, i32), ()>(
+        call_optional::<HostState, (), ()>(instance, &mut store, "_initialize", ())?;
+        call_optional::<HostState, (i32, i32), ()>(
             instance,
             &mut store,
             "proxy_on_context_create",
             (ROOT_CONTEXT, 0),
         )?;
         for hook in ["proxy_on_vm_start", "proxy_on_configure"] {
-            let started =
-                call_optional::<(i32, i32), i32>(instance, &mut store, hook, (ROOT_CONTEXT, 0))?;
+            let started = call_optional::<HostState, (i32, i32), i32>(
+                instance,
+                &mut store,
+                hook,
+                (ROOT_CONTEXT, 0),
+            )?;
             if started == Some(0) {
                 return Err(wasmtime::format_err!("{hook} returned false"));
             }
         }
-        call_optional::<(i32, i32), ()>(
+        call_optional::<HostState, (i32, i32), ()>(
             instance,
             &mut store,
             "proxy_on_context_create",
@@ -367,9 +435,9 @@ impl CompiledFilter {
 }
 
 /// Calls the export `name` when the module has it.
-fn call_optional<P: WasmParams, R: WasmResults>(
+fn call_optional<T, P: WasmParams, R: WasmResults>(
     instance: Instance,
-    store: &mut Store<HostState>,
+    store: &mut Store<T>,
     name: &str,
     params: P,
 ) -> wasmtime::Result<Option<R>> {
@@ -554,7 +622,7 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<HostState>> {
     Ok(linker)
 }
 
-fn memory(caller: &mut Caller<'_, HostState>) -> Option<Memory> {
+fn memory<T>(caller: &mut Caller<'_, T>) -> Option<Memory> {
     caller.get_export("memory")?.into_memory()
 }
 
@@ -623,38 +691,8 @@ fn proxy_log(mut caller: Caller<'_, HostState>, level: u32, ptr: u32, len: u32) 
     let Some(message) = region(guest, ptr, len) else {
         return status::INVALID_MEMORY_ACCESS;
     };
-    emit(state, level, message, false);
+    state.log.emit(level, message, false);
     status::OK
-}
-
-/// Takes what a log line may carry from the run's budget: the kept prefix of `message` and
-/// whether anything was cut (`cut` says the caller already cut it). `None` once the run has
-/// used its lines or its bytes.
-fn budgeted<'a>(state: &mut HostState, message: &'a [u8], cut: bool) -> Option<(&'a [u8], bool)> {
-    if state.log_budget == 0 || state.log_bytes_left == 0 {
-        return None;
-    }
-    state.log_budget -= 1;
-    let keep = message.len().min(state.log_bytes_left);
-    state.log_bytes_left -= keep;
-    Some((message.get(..keep)?, cut || keep < message.len()))
-}
-
-/// Logs `message` at `level` (`0` trace to `4` error), tagged with the app and tenant, within
-/// the run's budget.
-fn emit(state: &mut HostState, level: u32, message: &[u8], cut: bool) {
-    let Some((kept, truncated)) = budgeted(state, message, cut) else {
-        return;
-    };
-    let message = String::from_utf8_lossy(kept);
-    let (app, tenant) = (&*state.app, &*state.tenant);
-    match level {
-        0 => tracing::trace!(app, tenant, truncated, "wasm filter: {message}"),
-        1 => tracing::debug!(app, tenant, truncated, "wasm filter: {message}"),
-        2 => tracing::info!(app, tenant, truncated, "wasm filter: {message}"),
-        3 => tracing::warn!(app, tenant, truncated, "wasm filter: {message}"),
-        _ => tracing::error!(app, tenant, truncated, "wasm filter: {message}"),
-    }
 }
 
 fn proxy_get_header_map_value(
@@ -949,7 +987,10 @@ fn apply(request: &mut RequestHeader, ops: Vec<HeaderOp>) -> pingora::Result<()>
     Ok(())
 }
 
-async fn write_local(session: &mut Session, local: LocalResponse) -> pingora::Result<()> {
+pub(crate) async fn write_local(
+    session: &mut Session,
+    local: LocalResponse,
+) -> pingora::Result<()> {
     let mut header = ResponseHeader::build(local.status, Some(local.headers.len() + 1))?;
     for (name, value) in local.headers {
         header.append_header(name, value)?;
@@ -1061,14 +1102,10 @@ mod test {
     fn state() -> HostState {
         HostState {
             limits: StoreLimits::default(),
-            app: "a".into(),
-            tenant: "t".into(),
+            log: Logging::new("a".into(), "t".into()),
             headers: Vec::new(),
             ops: Vec::new(),
             local: None,
-            log_budget: MAX_LOG_LINES,
-            log_bytes_left: MAX_LOG_BYTES,
-            started: Instant::now(),
         }
     }
 
@@ -1108,7 +1145,7 @@ mod test {
         let megabyte = vec![b'x'; 1 << 20];
         let mut logged = 0;
         for _ in 0..100 {
-            if let Some((kept, truncated)) = budgeted(&mut state, &megabyte, false) {
+            if let Some((kept, truncated)) = state.log.budgeted(&megabyte, false) {
                 assert!(truncated, "a 1 MiB line is cut");
                 logged += kept.len();
             }
@@ -1117,7 +1154,7 @@ mod test {
 
         let mut state = self::state();
         let lines = (0..100)
-            .filter_map(|_| budgeted(&mut state, b"ab", false))
+            .filter_map(|_| state.log.budgeted(b"ab", false))
             .count();
         assert_eq!(lines, usize::from(MAX_LOG_LINES));
     }

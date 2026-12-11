@@ -61,6 +61,7 @@ pub mod forward_auth;
 pub mod grpc_web;
 mod guard;
 pub mod headers;
+pub mod http_wasm;
 mod idp;
 pub mod in_flight_req;
 pub mod ip_allow_list;
@@ -1160,6 +1161,8 @@ kinds! {
 
     "waf" => Waf(waf::Waf),
 
+    "http_wasm" => HttpWasm(http_wasm::HttpWasm),
+
     "circuit_breaker" => CircuitBreaker(circuit_breaker::CircuitBreaker),
 
     "retry" => Retry(retry::Retry),
@@ -1204,6 +1207,8 @@ schemas! {
     "wasm" => wasm::Config,
 
     "waf" => waf::Config,
+
+    "http_wasm" => http_wasm::Config,
 
     "ai_gateway" => ai_gateway::Config,
 
