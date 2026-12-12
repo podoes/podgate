@@ -742,6 +742,54 @@ async fn health_check_invalid_rejected() {
     }
 }
 
+#[tokio::test]
+async fn health_check_refuses_every_header_that_frames_the_probe() {
+    let podgate = Podgate::start().await;
+    let backend = Backend::start("b").await;
+    let forbidden = [
+        "host",
+        "connection",
+        "content-length",
+        "transfer-encoding",
+        "upgrade",
+        "te",
+        "trailer",
+        "expect",
+        "keep-alive",
+        "proxy-connection",
+    ];
+    for (version, name) in (1_u64..).zip(forbidden) {
+        // The name's case is the operator's.
+        let spelled = name.to_ascii_uppercase();
+        let pushed = podgate
+            .push_snapshot(&snapshot(
+                version,
+                &[health_app(
+                    "x",
+                    "x.test",
+                    &[backend.addr],
+                    check(&json!({ "headers": { spelled.as_str(): "x" } })),
+                )],
+            ))
+            .await;
+        assert_eq!(
+            pushed.status, 422,
+            "a probe header `{name}` frames the probe and must be refused: {pushed:?}"
+        );
+        assert_eq!(
+            pushed.json()["conflicts"][0]["code"],
+            "invalid_service",
+            "{name}"
+        );
+        assert!(
+            pushed
+                .body
+                .contains(&format!("header {spelled} cannot be set")),
+            "the refusal names the header `{spelled}`: {pushed:?}"
+        );
+    }
+}
+
 /// A private certificate authority and what it issues for the TLS backends.
 struct Ca {
     issuer: rcgen::CertifiedIssuer<'static, rcgen::KeyPair>,

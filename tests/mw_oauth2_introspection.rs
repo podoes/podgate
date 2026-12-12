@@ -282,3 +282,65 @@ async fn introspection_fails_closed_on_every_kind_of_outage() {
     let refused = get(&refused_podgate, "good").await;
     assert_eq!((refused.status, refused.body.as_str()), (503, unavailable));
 }
+
+#[tokio::test]
+async fn introspection_two_authorization_headers_are_refused_without_a_call() {
+    let idp = Idp::start().await;
+    idp.add_token("good", json!({"sub": "a"}));
+    let (podgate, upstream) = start(&idp, json!({})).await;
+
+    let doubled = podgate
+        .send_raw(
+            b"GET / HTTP/1.1\r\nHost: a.test\r\nAuthorization: Bearer good\r\n\
+              Authorization: Bearer good\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+    assert_eq!(
+        doubled.status, 401,
+        "two Authorization headers are ambiguous, even when both carry a live token: {doubled:?}"
+    );
+    assert_eq!(doubled.body, r#"{"error":"unauthorized"}"#);
+    assert_eq!(idp.introspect_calls(), 0, "no single token, no call");
+    assert!(upstream.heads().is_empty(), "{:?}", upstream.heads());
+}
+
+#[tokio::test]
+async fn introspection_any_status_but_200_is_an_outage_even_with_an_active_body() {
+    let idp = Idp::start().await;
+    let (podgate, upstream) = start(&idp, json!({})).await;
+
+    for status in [401, 403, 404, 429] {
+        idp.override_introspection(status, r#"{"active":true}"#);
+        // A fresh token each time: an answer wrongly trusted would be cached under its token.
+        let refused = get(&podgate, &format!("tok-{status}")).await;
+        assert_eq!(
+            (refused.status, refused.body.as_str()),
+            (503, r#"{"error":"authorizer unavailable"}"#),
+            "the server answered HTTP {status} with active:true: {refused:?}"
+        );
+    }
+    assert!(upstream.heads().is_empty(), "{:?}", upstream.heads());
+}
+
+#[tokio::test]
+async fn introspection_a_server_that_never_answers_is_a_503_within_timeout_ms() {
+    let idp = Idp::start().await;
+    idp.add_token("good", json!({"sub": "a"}));
+    idp.set_introspect_delay_ms(5_000);
+    let (podgate, upstream) = start(&idp, json!({"timeout_ms": 300})).await;
+
+    let began = std::time::Instant::now();
+    let stalled = get(&podgate, "good").await;
+    let waited = began.elapsed();
+    assert_eq!(
+        (stalled.status, stalled.body.as_str()),
+        (503, r#"{"error":"authorizer unavailable"}"#),
+        "after {waited:?}: {stalled:?}"
+    );
+    assert!(
+        waited < std::time::Duration::from_secs(3),
+        "timeout_ms is 300 but the call took {waited:?}"
+    );
+    assert_eq!(idp.introspect_calls(), 1, "the call was made");
+    assert!(upstream.heads().is_empty(), "{:?}", upstream.heads());
+}

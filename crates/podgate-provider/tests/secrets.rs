@@ -355,6 +355,29 @@ async fn a_failed_read_keeps_the_last_value() {
 }
 
 #[tokio::test]
+async fn only_one_trailing_newline_is_not_part_of_the_value() {
+    let dir = scratch("secrets-newlines");
+    write(&dir, "a/k", "a\n\n");
+    let merger = merger(&file_store(&dir, "[\"team-7\"]"));
+    let apps = || {
+        vec![app_with_reference(
+            "web",
+            "web.test",
+            "team-7",
+            "secret://files/a#k",
+        )]
+    };
+    merge(&merger, apps());
+    assert!(merger.secrets().refresh().await);
+    let merged = merge(&merger, apps());
+    assert_eq!(
+        client_secret(&merged, "one-web").as_deref(),
+        Some("a\n"),
+        "the second newline belongs to the value"
+    );
+}
+
+#[tokio::test]
 async fn an_empty_or_oversized_file_is_no_value() {
     let dir = scratch("secrets-bounds");
     write(&dir, "a/empty", "\n");
@@ -486,6 +509,51 @@ async fn vault_failures_leave_the_app_out_and_say_nothing_of_the_value() {
     let merger = self::merger(&vault_config(&fake.origin(), &empty, ""));
     merge(&merger, apps());
     assert!(!merger.secrets().refresh().await, "no token file, no value");
+}
+
+#[tokio::test]
+async fn vault_an_answer_over_1_mib_leaves_the_app_out() {
+    let dir = scratch("secrets-vault-big");
+    let token = write(&dir, "token", "hvs.t");
+    let fake = FakeHttp::start().await;
+    // Both answers are the same valid document with the key asked for; only the padding differs.
+    fake.set(
+        "/v1/secret/data/small",
+        kv(&json!({ "k": SECRET, "pad": "x".repeat(1024 * 1024 - 4096) })),
+    );
+    fake.set(
+        "/v1/secret/data/big",
+        kv(&json!({ "k": SECRET, "pad": "x".repeat(1024 * 1024 + 4096) })),
+    );
+    let merger = merger(&vault_config(&fake.origin(), &token, ""));
+    let apps = || {
+        vec![
+            app_with_reference("small", "web.test", "team-7", "secret://vault/small#k"),
+            app_with_reference("big", "web2.test", "team-7", "secret://vault/big#k"),
+        ]
+    };
+    merge(&merger, apps());
+    assert!(
+        !merger.secrets().refresh().await,
+        "the answer over 1 MiB is no value, so one read failed"
+    );
+    let merged = merge(&merger, apps());
+    assert_eq!(
+        client_secret(&merged, "one-small").as_deref(),
+        Some(SECRET),
+        "an answer just under 1 MiB is read"
+    );
+    assert_eq!(
+        client_secret(&merged, "one-big"),
+        None,
+        "an answer over 1 MiB is no value"
+    );
+    assert_eq!(
+        codes(&merged),
+        [("secret_unavailable", true)],
+        "{:?}",
+        merged.findings()
+    );
 }
 
 #[tokio::test]

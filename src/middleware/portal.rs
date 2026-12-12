@@ -524,14 +524,39 @@ mod test {
         assert_eq!(document_key("a/%ff/1"), None);
     }
 
-    #[test]
-    fn portal_slots_cap_concurrent_answers() {
-        let slots = Arc::new(Semaphore::new(SLOTS));
+    #[tokio::test]
+    async fn portal_answers_503_busy_when_its_slots_are_full() {
+        let portal = Portal {
+            claim: DEFAULT_CLAIM.into(),
+            live: Weak::new(),
+            slots: Arc::new(Semaphore::new(SLOTS)),
+        };
+        let viewer = Viewer::Tenant("acme".into());
         let held: Vec<_> = (0..SLOTS)
-            .map(|_| Arc::clone(&slots).try_acquire_owned().expect("a free slot"))
+            .map(|_| {
+                Arc::clone(&portal.slots)
+                    .try_acquire_owned()
+                    .expect("a free slot")
+            })
             .collect();
-        assert!(Arc::clone(&slots).try_acquire_owned().is_err());
+
+        let busy = portal
+            .reply(&Method::GET, "/api/catalog", None, &viewer)
+            .await;
+        assert_eq!(busy.status, 503, "all {SLOTS} slots are taken");
+        assert_eq!(&busy.body[..], br#"{"error":"portal is busy"}"#);
+        assert_eq!(busy.reason(), Some("portal_busy"));
+        let asset = portal.reply(&Method::GET, "/", None, &viewer).await;
+        assert_eq!(asset.status, 200, "a static file needs no slot");
+
         drop(held);
-        assert!(Arc::clone(&slots).try_acquire_owned().is_ok());
+        let free = portal
+            .reply(&Method::GET, "/api/catalog", None, &viewer)
+            .await;
+        assert_eq!(
+            &free.body[..],
+            br#"{"error":"portal is unavailable"}"#,
+            "with a slot free the request gets past the busy check (the table is gone)"
+        );
     }
 }

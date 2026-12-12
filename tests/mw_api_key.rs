@@ -162,6 +162,54 @@ async fn api_key_as_a_bearer_token_and_kept_when_remove_key_is_false() {
     assert_eq!(basic.status, 401, "{basic:?}");
 }
 
+#[tokio::test]
+async fn api_key_bearer_key_never_reaches_the_upstream_by_default() {
+    let (podgate, upstream) = start(json!({
+        "key_source": {"bearer": true}, "keys": keys(),
+    }))
+    .await;
+
+    let response = podgate
+        .get_with_headers("a.test", "/", &[("authorization", "Bearer alpha-key")])
+        .await;
+    assert_eq!(response.status, 200, "{response:?}");
+    let head = upstream.last().to_ascii_lowercase();
+    assert!(
+        !head.contains("authorization") && !head.contains("alpha-key"),
+        "the bearer key leaked to the upstream although remove_key defaults to true: {head}"
+    );
+}
+
+#[tokio::test]
+async fn api_key_two_key_headers_are_refused_and_nothing_is_forwarded() {
+    let (podgate, upstream) = start(json!({
+        "key_source": {"header": "x-api-key"}, "keys": keys(),
+    }))
+    .await;
+
+    let doubled = podgate
+        .send_raw(
+            b"GET / HTTP/1.1\r\nHost: a.test\r\nx-api-key: alpha-key\r\nx-api-key: alpha-key\r\n\
+              Connection: close\r\n\r\n",
+        )
+        .await;
+    assert_eq!(
+        doubled.status, 401,
+        "two x-api-key headers are ambiguous, even when both are valid: {doubled:?}"
+    );
+    assert_eq!(doubled.body, r#"{"error":"unauthorized"}"#);
+    assert!(
+        upstream.heads().is_empty(),
+        "nothing was forwarded: {:?}",
+        upstream.heads()
+    );
+
+    let single = podgate
+        .get_with_headers("a.test", "/", &[("x-api-key", "alpha-key")])
+        .await;
+    assert_eq!(single.status, 200, "one header is still fine: {single:?}");
+}
+
 /// An OPA that allows a request only when `input.claims` is the `ci-bot` key's.
 async fn opa_for_ci_bot() -> std::net::SocketAddr {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

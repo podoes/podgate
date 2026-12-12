@@ -150,7 +150,7 @@ Well-formed but not handled, and so a `503` when a server sends them and `invali
 - Controls: a trailing controls field is skipped, never acted on.
 - StartTLS, connection reuse, paged results and attribute retrieval. The stage takes one connection per check, sends an Unbind, then closes.
 
-Escape helpers `escape_filter_value` (RFC 4515: `*`, `(`, `)`, `\`, NUL and non-ASCII bytes as `\XX`) and `escape_dn_value` (RFC 4514) exist in `ber.rs`. The stage uses the DN one for the direct bind. It does not use the filter one, because the filter is built as a tree and the user is a raw value in it.
+`escape_dn_value` (RFC 4514) in `ber.rs` escapes the user name for the direct bind. A search needs no RFC 4515 text escaping: the filter is built as a tree, and the user is a raw value in it, encoded as bytes on the wire.
 
 ## Bounds and safety
 

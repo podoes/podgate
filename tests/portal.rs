@@ -469,6 +469,48 @@ async fn portal_listed_app_same_issuer_other_keys_refused() {
     );
 }
 
+/// Pushes the operator app with a login stage `first`, then one `second`, then the portal.
+async fn push_two_logins(
+    fleet_up: &Fleet,
+    version: u64,
+    first: &Value,
+    second: &Value,
+) -> Response {
+    let mut portal = app("portal", &[HOST], &[serving("r1", fleet_up.upstream.addr)]);
+    portal["tenant"] = json!("ops");
+    let portal = with_middleware(portal, "jwt-a", "jwt_auth", first.clone());
+    let portal = with_middleware(portal, "jwt-b", "jwt_auth", second.clone());
+    let portal = with_middleware(portal, "portal", "portal", json!({}));
+    let mut next = fleet(version, &fleet_up.signer, &fleet_up.upstream);
+    next["apps"][0] = portal;
+    fleet_up.podgate.push_snapshot(&next).await
+}
+
+#[tokio::test]
+async fn portal_every_login_before_it_must_be_pinned() {
+    let fleet_up = start().await;
+    let pinned = jwt_config(&fleet_up.signer);
+    let mut foreign = pinned.clone();
+    foreign["issuer"] = json!("https://evil.test");
+
+    let accepted = push_two_logins(&fleet_up, 2, &pinned, &pinned).await;
+    assert_eq!(
+        accepted.status, 200,
+        "two pinned logins are fine: {accepted:?}"
+    );
+    for (version, first, second, order) in [
+        (3, &pinned, &foreign, "pinned, then unpinned"),
+        (4, &foreign, &pinned, "unpinned, then pinned"),
+    ] {
+        let refused = push_two_logins(&fleet_up, version, first, second).await;
+        assert_eq!(
+            refused.status, 422,
+            "{order}: one unpinned login before the portal must refuse it: {refused:?}"
+        );
+        assert_eq!(code_of(&refused), "portal_login_not_pinned", "{order}");
+    }
+}
+
 #[tokio::test]
 async fn portal_unpinnable_login_refused() {
     let fleet_up = start().await;

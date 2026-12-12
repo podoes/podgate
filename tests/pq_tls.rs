@@ -7,12 +7,14 @@ use crate::common;
 
 use std::io;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use common::{Podgate, TestCert, Upstream, app, serving, snapshot};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, HandshakeKind, NamedGroup, ProtocolVersion, RootCertStore};
 use serde_json::json;
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
@@ -74,9 +76,13 @@ struct Negotiated {
 async fn handshake(podgate: &Podgate, config: &Arc<ClientConfig>) -> io::Result<Negotiated> {
     let tcp = TcpStream::connect(podgate.tls_addr).await?;
     let name = ServerName::try_from("a.test".to_owned()).expect("server name");
-    let tls = TlsConnector::from(Arc::clone(config))
+    let mut tls = TlsConnector::from(Arc::clone(config))
         .connect(name, tcp)
         .await?;
+    // TLS 1.3 session tickets come after the handshake: a read takes them in, so the next
+    // handshake with the same config can resume. The server sends no application data.
+    let mut byte = [0_u8; 1];
+    drop(tokio::time::timeout(Duration::from_millis(100), tls.read(&mut byte)).await);
     let connection = tls.get_ref().1;
     Ok(Negotiated {
         group: connection
@@ -154,6 +160,7 @@ async fn pq_require_resumption_cannot_bring_back_a_classical_exchange() {
     let first = handshake(&podgate, &config).await.expect("first handshake");
     assert_eq!(first.group, Some(HYBRID));
     assert!(!first.resumed);
+    let mut resumed = 0;
     for attempt in 0..3 {
         let again = handshake(&podgate, &config).await.expect("later handshake");
         assert_eq!(
@@ -163,7 +170,12 @@ async fn pq_require_resumption_cannot_bring_back_a_classical_exchange() {
             again.resumed
         );
         assert_eq!(again.version, Some(ProtocolVersion::TLSv1_3));
+        resumed += usize::from(again.resumed);
     }
+    assert!(
+        resumed > 0,
+        "no later handshake resumed, so resumption went untested"
+    );
 }
 
 #[tokio::test]
@@ -194,32 +206,50 @@ async fn pq_metrics_count_each_negotiated_group_and_name_the_mode() {
             .expect("served");
     }
 
-    let body = podgate.admin_get("/metrics").await.body;
-    let series = |name: &str| -> u64 {
-        body.lines()
-            .find_map(|line| {
-                line.strip_prefix(name)?
-                    .strip_prefix(' ')?
-                    .trim()
-                    .parse()
-                    .ok()
-            })
-            .unwrap_or_else(|| panic!("no series {name} in:\n{body}"))
+    // The server counts a handshake in its completion callback, which can run after the client
+    // already sees the connection as up: wait for the counts to settle.
+    let series = |body: &str, name: &str| -> Option<u64> {
+        body.lines().find_map(|line| {
+            line.strip_prefix(name)?
+                .strip_prefix(' ')?
+                .trim()
+                .parse()
+                .ok()
+        })
     };
-    assert_eq!(series(r#"podgate_tls_pq_mode{mode="prefer"}"#), 1);
-    assert_eq!(series(r#"podgate_tls_pq_mode{mode="require"}"#), 0);
-    assert_eq!(
-        series(r#"podgate_tls_handshakes_total{path="inbound",group="X25519MLKEM768"}"#),
-        2
-    );
-    assert_eq!(
-        series(r#"podgate_tls_handshakes_total{path="inbound",group="classical"}"#),
-        1
-    );
-    assert_eq!(
-        series(r#"podgate_tls_handshakes_total{path="inbound",group="tls12"}"#),
-        1
-    );
+    let wanted = [
+        (r#"podgate_tls_pq_mode{mode="prefer"}"#, 1),
+        (r#"podgate_tls_pq_mode{mode="require"}"#, 0),
+        (
+            r#"podgate_tls_handshakes_total{path="inbound",group="X25519MLKEM768"}"#,
+            2,
+        ),
+        (
+            r#"podgate_tls_handshakes_total{path="inbound",group="classical"}"#,
+            1,
+        ),
+        (
+            r#"podgate_tls_handshakes_total{path="inbound",group="tls12"}"#,
+            1,
+        ),
+    ];
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let body = podgate.admin_get("/metrics").await.body;
+        let seen: Vec<Option<u64>> = wanted.iter().map(|(name, _)| series(&body, name)).collect();
+        if wanted
+            .iter()
+            .zip(&seen)
+            .all(|((_, count), got)| *got == Some(*count))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "wanted {wanted:?}, the metrics show {seen:?}:\n{body}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 #[tokio::test]

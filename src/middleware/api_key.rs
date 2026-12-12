@@ -485,71 +485,76 @@ mod test {
     #[test]
     fn api_key_invalid_config_rejected() {
         let hash = sha256_hex("alpha");
-        for (bad, config) in [
-            ("no source", with(&json!({"key_source": {}}))),
+        let one_source = "`key_source` is exactly one of";
+        let lower_hex = "64 lower-case hex digits";
+        for (bad, needle, config) in [
+            ("no source", one_source, with(&json!({"key_source": {}}))),
             (
                 "two sources",
+                one_source,
                 with(&json!({"key_source": {"header": "x-key", "query": "key"}})),
             ),
             (
                 "bearer false",
+                one_source,
                 with(&json!({"key_source": {"bearer": false}})),
             ),
             (
                 "authorization header",
+                "cannot carry a key",
                 with(&json!({"key_source": {"header": "authorization"}})),
             ),
             (
                 "reserved header",
+                "cannot carry a key",
                 with(&json!({"key_source": {"header": "host"}})),
             ),
             (
                 "bad query name",
+                "`key_source.query` is a parameter name",
                 with(&json!({"key_source": {"query": "a b"}})),
             ),
-            ("no keys", with(&json!({"keys": []}))),
+            ("no keys", "`keys` holds 1 to", with(&json!({"keys": []}))),
             (
                 "duplicate id",
+                "duplicate key id",
                 with(&json!({"keys": [
                     {"id": "a", "sha256": hash}, {"id": "a", "sha256": sha256_hex("b")}
                 ]})),
             ),
             (
                 "duplicate hash",
+                "the same `sha256`",
                 with(&json!({"keys": [
                     {"id": "a", "sha256": hash}, {"id": "b", "sha256": hash}
                 ]})),
             ),
             (
                 "upper-case hex",
+                lower_hex,
                 with(&json!({"keys": [{"id": "a", "sha256": hash.to_uppercase()}]})),
             ),
             (
                 "short hash",
+                lower_hex,
                 with(&json!({"keys": [{"id": "a", "sha256": "abcd"}]})),
             ),
             (
                 "sub claim",
+                "cannot set `sub`",
                 with(&json!({"keys": [{"id": "a", "sha256": hash, "claims": {"sub": "x"}}]})),
             ),
-            ("unknown field", with(&json!({"nope": 1}))),
+            ("unknown field", "unknown field", with(&json!({"nope": 1}))),
             (
                 "forward header is the key header",
+                "is the header the key is read from",
                 with(&json!({"forward_id_header": "x-api-key"})),
             ),
         ] {
             let err = compile(&config).expect_err(bad);
             assert_eq!(err.code, "invalid_middleware", "{bad}");
+            assert!(err.message.contains(needle), "{bad}: {}", err.message);
         }
-        let duplicate = compile(&with(&json!({"keys": [
-            {"id": "a", "sha256": hash}, {"id": "a", "sha256": sha256_hex("b")}
-        ]})))
-        .expect_err("duplicate");
-        assert!(
-            duplicate.message.contains("duplicate key id"),
-            "{}",
-            duplicate.message
-        );
         compile(&good()).expect("a good config compiles");
     }
 

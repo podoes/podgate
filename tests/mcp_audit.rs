@@ -655,8 +655,21 @@ async fn mcp_audit_admin_socket_only() {
         .await
         .expect("write");
     let mut raw = Vec::new();
-    drop(timeout(Duration::from_secs(10), stream.read_to_end(&mut raw)).await);
-    assert!(!String::from_utf8_lossy(&raw).contains("audit_seq"));
+    let read = timeout(Duration::from_secs(10), stream.read_to_end(&mut raw)).await;
+    assert!(
+        matches!(read, Ok(Ok(_))),
+        "the proxy must answer the replay POST and close: {read:?}"
+    );
+    let text = String::from_utf8_lossy(&raw);
+    let status = text
+        .strip_prefix("HTTP/1.1 ")
+        .and_then(|rest| rest.get(..3))
+        .unwrap_or_else(|| panic!("no HTTP status line in {text:?}"));
+    assert_ne!(status, "200", "the proxy served the replay route: {text:?}");
+    assert!(
+        !text.contains("audit_seq") && !text.contains("replay_of"),
+        "a replay answer reached the proxy listener: {text:?}"
+    );
 }
 
 // ---- the file ------------------------------------------------------------------------------
@@ -938,6 +951,60 @@ async fn mcp_replay_refuses_a_call_that_never_reached_a_server() {
         assert_eq!(refused.json()["code"], "not_replayable");
     }
     assert_eq!(alpha.calls("tools/call").len(), sent);
+}
+
+/// A tool another caller may use is replayable in principle, so only the record's `denied`
+/// outcome tells that this call was refused and never reached the server.
+#[tokio::test]
+async fn mcp_replay_refuses_a_denied_call_even_with_force() {
+    let podgate = Podgate::start().await;
+    let key = Signer::es256("k");
+    let alpha = quirky(&Behavior::with_tools("alpha", alpha_tools())).await;
+    let rules = json!([
+        {"tools": ["alpha__search"], "allow": {"roles": ["dev"]}},
+        {"tools": ["alpha__write"], "allow": {"roles": ["ops"]}},
+    ]);
+    push(
+        &podgate,
+        &budgeted(
+            1,
+            &[jwt_app(
+                &[server("alpha", alpha.addr)],
+                Some(&rules),
+                &key,
+                &json!({"record_arguments": true}),
+            )],
+            BIG_BUDGET,
+        ),
+    )
+    .await;
+    let dev =
+        Client::new(&podgate, "mcp.test").with_token(&token(&key, &json!({"roles": ["dev"]})));
+    let session = dev.initialize().await;
+    dev.call(&session, "alpha__write", json!({"x": 1})).await;
+
+    let recorded = records(&audit(&podgate, "mcp", "").await);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0]["outcome"], "denied", "{}", recorded[0]);
+    assert_eq!(recorded[0]["server"], "alpha", "{}", recorded[0]);
+    assert_eq!(recorded[0]["tool"], "write", "{}", recorded[0]);
+    assert_eq!(
+        alpha.calls("tools/call").len(),
+        0,
+        "the denied call dialled nothing"
+    );
+
+    let refused = replay(&podgate, "mcp", 1, "?force=true").await;
+    assert_eq!(
+        refused.status, 409,
+        "a denied call must not be replayable even though ops may call the tool: {refused:?}"
+    );
+    assert_eq!(refused.json()["code"], "not_replayable", "{refused:?}");
+    assert_eq!(
+        alpha.calls("tools/call").len(),
+        0,
+        "the replay sent a call the authorization rule had refused"
+    );
 }
 
 /// An operator file that denies `10.0.0.0/8` besides what the harness always denies.

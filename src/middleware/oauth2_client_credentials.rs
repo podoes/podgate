@@ -598,29 +598,61 @@ mod test {
 
     #[test]
     fn oauth2_client_credentials_invalid_config_rejected() {
-        for (bad, config) in [
-            ("no secret", gateway(&json!({"client_secret": null}))),
-            ("no id", gateway(&json!({"client_id": null}))),
-            ("unknown mode", gateway(&json!({"mode": "both"}))),
+        for (bad, config, names) in [
+            (
+                "no secret",
+                gateway(&json!({"client_secret": null})),
+                "`gateway` mode needs `client_id` and `client_secret`",
+            ),
+            (
+                "no id",
+                gateway(&json!({"client_id": null})),
+                "`gateway` mode needs `client_id` and `client_secret`",
+            ),
+            (
+                "unknown mode",
+                gateway(&json!({"mode": "both"})),
+                "unknown variant `both`, expected `gateway` or `client`",
+            ),
             (
                 "unknown auth_method",
                 gateway(&json!({"auth_method": "auto"})),
+                "unknown variant `auto`, expected `header` or `body`",
             ),
-            ("scope with a space", gateway(&json!({"scopes": ["a b"]}))),
-            ("empty audience", gateway(&json!({"audience": ""}))),
-            ("timeout", gateway(&json!({"timeout_ms": 10_001}))),
-            ("unknown field", gateway(&json!({"nope": 1}))),
+            (
+                "scope with a space",
+                gateway(&json!({"scopes": ["a b"]})),
+                "`scopes` lists at most 64 scopes with no space",
+            ),
+            (
+                "empty audience",
+                gateway(&json!({"audience": ""})),
+                "`audience` is not empty",
+            ),
+            (
+                "timeout",
+                gateway(&json!({"timeout_ms": 10_001})),
+                "`timeout_ms` is in 1..=10000",
+            ),
+            (
+                "unknown field",
+                gateway(&json!({"nope": 1})),
+                "unknown field `nope`",
+            ),
             (
                 "credentials in client mode",
                 json!({"token_url": "http://10.0.0.7/token", "mode": "client", "client_id": "x"}),
+                "`client_id` and `client_secret` must be absent",
             ),
             (
                 "secret in client mode",
                 json!({"token_url": "http://10.0.0.7/token", "mode": "client", "client_secret": "x"}),
+                "`client_id` and `client_secret` must be absent",
             ),
         ] {
             let err = compile(&config).expect_err(bad);
             assert_eq!(err.code, "invalid_middleware", "{bad}");
+            assert!(err.message.contains(names), "{bad}: {}", err.message);
         }
         compile(&gateway(
             &json!({"scopes": ["a", "b"], "audience": "api", "auth_method": "body"}),

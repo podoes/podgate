@@ -1369,6 +1369,17 @@ fn crd_a_field_two_kinds_bound_by_enums_keeps_both_enums() {
         let found = errors(&validator, &waf(mode));
         assert!(found.is_empty(), "waf mode {mode}: {found:?}");
     }
+    let credentials = |mode: &str| {
+        json!({ "type": "oauth2_client_credentials",
+                "config": { "token_url": "https://idp.test/token", "mode": mode } })
+    };
+    for mode in ["gateway", "client"] {
+        let found = errors(&validator, &credentials(mode));
+        assert!(
+            found.is_empty(),
+            "oauth2_client_credentials mode {mode}: {found:?}"
+        );
+    }
     assert!(
         !validator.is_valid(&waf("banana")),
         "a mode no kind has is refused"

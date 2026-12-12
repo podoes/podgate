@@ -893,27 +893,6 @@ pub fn parse_filter(text: &str) -> Result<Filter, FilterError> {
     Ok(filter)
 }
 
-fn push_escape(out: &mut String, byte: u8) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    out.push('\\');
-    out.push(char::from(HEX[usize::from(byte >> 4)]));
-    out.push(char::from(HEX[usize::from(byte & 0x0f)]));
-}
-
-/// RFC 4515 value escaping: `*`, `(`, `)`, `\` and NUL become `\2a`, `\28`, `\29`, `\5c` and
-/// `\00`, and every non-ASCII byte becomes `\XX` of its UTF-8 bytes.
-#[must_use]
-pub fn escape_filter_value(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'*' | b'(' | b')' | b'\\' | 0 | 0x80.. => push_escape(&mut out, byte),
-            _ => out.push(char::from(byte)),
-        }
-    }
-    out
-}
-
 /// RFC 4514 value escaping for one RDN value: backslash before `"` `+` `,` `;` `<` `>` `\`, a
 /// leading `#` or space and a trailing space; NUL becomes `\00`.
 #[must_use]
@@ -1581,43 +1560,6 @@ mod test {
             parse_filter(&format!("(a={})", "x".repeat(MAX_FILTER_TEXT - 3))),
             Err(FilterError("filter is too long"))
         );
-    }
-
-    #[test]
-    fn escaped_values_parse_back_to_the_original() {
-        for value in [
-            "*)(uid=*",
-            "",
-            "plain",
-            "a\\b",
-            "é",
-            "日本",
-            "nul\0byte",
-            "(x)",
-            " lead",
-            "a*b*c",
-        ] {
-            let text = format!("(cn={})", escape_filter_value(value));
-            assert_eq!(parse_filter(&text), Ok(eq("cn", value)), "{value:?}");
-        }
-    }
-
-    #[test]
-    fn filter_escaping_table() {
-        for (value, escaped) in [
-            ("*)(uid=*", "\\2a\\29\\28uid=\\2a"),
-            ("a\\b", "a\\5cb"),
-            ("a\0b", "a\\00b"),
-            ("é", "\\c3\\a9"),
-            ("日", "\\e6\\97\\a5"),
-            ("plain text-1.2", "plain text-1.2"),
-            ("", ""),
-            ("*", "\\2a"),
-            ("(", "\\28"),
-            (")", "\\29"),
-        ] {
-            assert_eq!(escape_filter_value(value), escaped, "{value:?}");
-        }
     }
 
     #[test]

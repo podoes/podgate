@@ -428,6 +428,32 @@ async fn pp_header_is_read_once_per_connection() {
 }
 
 #[tokio::test]
+async fn pp_peer_in_the_second_trusted_range_is_accepted() {
+    let world = World::start_empty().await;
+    // The test client is 127.0.0.1: only the second of the two ranges holds it.
+    world
+        .push(1, &trusting(&["10.0.0.0/8", "127.0.0.0/8"]))
+        .await;
+    let valid = header(Version::V2, "203.0.113.9:4000");
+    let response = plain_exchange(world.edge(), &valid, GET).await;
+    assert!(
+        !response.is_empty(),
+        "127.0.0.1 is in the second of two trusted ranges, yet its connection was closed"
+    );
+    assert_eq!(
+        one(body_of(&response), "x-forwarded-for"),
+        "203.0.113.9",
+        "a peer in any one of trusted_ips may send a header"
+    );
+    let tls = tls_after(world.secure(), &valid, &[]).await;
+    assert!(
+        tls.is_ok(),
+        "the TLS entry point trusts it too: {:?}",
+        tls.err()
+    );
+}
+
+#[tokio::test]
 async fn pp_untrusted_peer_closed() {
     let world = World::start().await;
     let valid = header(Version::V2, "203.0.113.9:4000");

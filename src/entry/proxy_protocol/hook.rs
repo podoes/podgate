@@ -284,3 +284,55 @@ impl<A: ServerApp + Send + Sync + 'static> ServerApp for Fronted<A> {
         self.inner.cleanup().await;
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use serde_json::json;
+
+    fn trusting(peers: &[&str]) -> Trusted {
+        Trusted::parse(&json!({ "trusted_ips": peers })).expect("a valid policy")
+    }
+
+    fn ip(text: &str) -> Option<IpAddr> {
+        Some(text.parse().expect("an address"))
+    }
+
+    #[test]
+    fn a_peer_in_any_one_trusted_range_may_send_a_header() {
+        let policy = trusting(&["10.0.0.0/8", "192.168.0.0/16"]);
+        for (peer, expected) in [
+            ("10.1.2.3", true),
+            ("192.168.7.7", true),
+            ("172.16.0.1", false),
+            ("11.0.0.1", false),
+        ] {
+            assert_eq!(
+                policy.trusts(ip(peer)),
+                expected,
+                "{peer} against 10.0.0.0/8 and 192.168.0.0/16"
+            );
+        }
+        assert!(
+            !policy.trusts(None),
+            "no IP peer is trusted only with insecure"
+        );
+    }
+
+    #[test]
+    fn an_ipv4_mapped_peer_is_judged_as_its_ipv4_address() {
+        let policy = trusting(&["10.0.0.0/8"]);
+        assert!(
+            policy.trusts(ip("::ffff:10.1.2.3")),
+            "a dual-stack listener reports an IPv4 client as ::ffff:10.1.2.3"
+        );
+        assert!(
+            !policy.trusts(ip("::ffff:172.16.0.1")),
+            "the mapped form of an address outside the block stays outside"
+        );
+        assert!(
+            !policy.trusts(ip("::10.1.2.3")),
+            "an IPv4-compatible address is not a mapped one"
+        );
+    }
+}

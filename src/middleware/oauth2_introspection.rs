@@ -592,33 +592,70 @@ mod test {
 
     #[test]
     fn oauth2_introspection_invalid_config_rejected() {
-        for (bad, config) in [
-            ("secret without id", with(&json!({"client_secret": "s"}))),
+        for (bad, config, names) in [
+            (
+                "secret without id",
+                with(&json!({"client_secret": "s"})),
+                "`client_secret` needs a `client_id`",
+            ),
             (
                 "empty secret",
                 with(&json!({"client_id": "c", "client_secret": ""})),
+                "`client_secret` is not empty",
             ),
-            ("hint", with(&json!({"token_type_hint": "id_token"}))),
+            (
+                "hint",
+                with(&json!({"token_type_hint": "id_token"})),
+                "`token_type_hint` is `access_token` or `refresh_token`",
+            ),
             (
                 "scope with a space",
                 with(&json!({"required_scopes": ["a b"]})),
+                "`required_scopes` lists at most 64 scopes with no space",
             ),
-            ("empty audience", with(&json!({"audience": ""}))),
-            ("cache too long", with(&json!({"cache_secs": 3601}))),
-            ("timeout", with(&json!({"timeout_ms": 0}))),
-            ("max_concurrent", with(&json!({"max_concurrent": 0}))),
+            (
+                "empty audience",
+                with(&json!({"audience": ""})),
+                "`audience` is not empty",
+            ),
+            (
+                "cache too long",
+                with(&json!({"cache_secs": 3601})),
+                "`cache_secs` is in 0..=3600",
+            ),
+            (
+                "timeout",
+                with(&json!({"timeout_ms": 0})),
+                "`timeout_ms` is in 1..=10000",
+            ),
+            (
+                "max_concurrent",
+                with(&json!({"max_concurrent": 0})),
+                "`max_concurrent` is in 1..=4096",
+            ),
             (
                 "forward Authorization",
                 with(&json!({"forward_claims": {"sub": "authorization"}})),
+                "`forward_claims`: \"authorization\" cannot carry a claim",
             ),
-            ("unknown field", with(&json!({"nope": 1}))),
+            (
+                "unknown field",
+                with(&json!({"nope": 1})),
+                "unknown field `nope`",
+            ),
             (
                 "not a url",
                 with(&json!({"address": "idp.internal/introspect"})),
+                "must be an absolute http:// or https:// URL",
             ),
-            ("unknown transport", with(&json!({"transport": "missing"}))),
+            (
+                "unknown transport",
+                with(&json!({"transport": "missing"})),
+                "transport missing is not declared by the app",
+            ),
         ] {
-            assert!(compile(&config).is_err(), "{bad}");
+            let err = compile(&config).expect_err(bad);
+            assert!(err.message.contains(names), "{bad}: {}", err.message);
         }
         assert_eq!(
             compile(&with(&json!({"transport": "missing"})))

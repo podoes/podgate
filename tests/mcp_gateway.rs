@@ -437,6 +437,56 @@ async fn mcp_malformed_upstream_result() {
     assert_eq!(client.list(&session).await, ["bad__tool"]);
 }
 
+#[tokio::test]
+async fn mcp_upstream_with_unsupported_revision_refused() {
+    let (old, fine) = (
+        Behavior::new("old", &["tool"]),
+        Behavior::new("fine", &["tool"]),
+    );
+    old.set_mode(OLD_REVISION);
+    let (stale, good) = (Fake::mcp(&old).await, Fake::mcp(&fine).await);
+    let (_podgate, client) = gateway(&[server("old", stale.addr), server("fine", good.addr)]).await;
+    let session = client.initialize().await;
+
+    assert_eq!(
+        client.list(&session).await,
+        ["fine__tool"],
+        "a server that answers initialize with revision 2024-11-05 must be left out"
+    );
+    let refused = client.call(&session, "old__tool", json!({})).await;
+    assert_eq!(code(&refused), -32603, "{refused}");
+    assert_eq!(refused["error"]["data"]["reason"], "version", "{refused}");
+    assert!(
+        stale.calls("tools/call").is_empty(),
+        "nothing is called on a server whose revision is not spoken"
+    );
+}
+
+#[tokio::test]
+async fn mcp_tools_list_follows_next_cursor() {
+    let paged = Behavior::new("paged", &["one", "two", "three"]);
+    paged.set_mode(PAGED);
+    let fake = Fake::mcp(&paged).await;
+    let (_podgate, client) = gateway(&[server("paged", fake.addr)]).await;
+    let session = client.initialize().await;
+
+    assert_eq!(
+        client.list(&session).await,
+        ["paged__one", "paged__two", "paged__three"],
+        "every page of the server's list is merged"
+    );
+    let cursors: Vec<Value> = fake
+        .calls("tools/list")
+        .iter()
+        .map(|seen| seen.json()["params"]["cursor"].clone())
+        .collect();
+    assert_eq!(
+        cursors,
+        [json!(null), json!("page-1"), json!("page-2")],
+        "each page is asked with the cursor the one before named"
+    );
+}
+
 // ---- the protocol --------------------------------------------------------------------------
 
 #[tokio::test]
@@ -582,6 +632,35 @@ async fn mcp_body_cap() {
         )
         .await;
     assert_eq!(accepted.status, 200, "{:?}", accepted.status);
+    assert_eq!(accepted.json()["result"], json!({}));
+}
+
+/// A chunked body declares no length, so the cap has to hold while the body is read.
+#[tokio::test]
+async fn mcp_body_cap_chunked() {
+    let alpha = Behavior::new("alpha", &["search"]);
+    let fake = Fake::mcp(&alpha).await;
+    let (_podgate, client) = gateway(&[server("alpha", fake.addr)]).await;
+    let session = client.initialize().await;
+    let headers = [
+        ("Content-Type", "application/json"),
+        ("Mcp-Session-Id", session.as_str()),
+    ];
+
+    let filler = "a".repeat(256 * 1024);
+    let open = br#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":""#;
+    let mut chunks: Vec<&[u8]> = vec![open.as_slice()];
+    chunks.extend(std::iter::repeat_n(filler.as_bytes(), 5));
+    chunks.push(br#""}}"#);
+    let refused = client.send_chunked("POST", &headers, &chunks).await;
+    assert_eq!(
+        refused.status, 413,
+        "a chunked body of 1.25 MiB must hit the 1 MiB cap: {refused:?}"
+    );
+
+    let fits = [&open[..], &filler.as_bytes()[..200 * 1024], br#""}}"#];
+    let accepted = client.send_chunked("POST", &headers, &fits).await;
+    assert_eq!(accepted.status, 200, "{accepted:?}");
     assert_eq!(accepted.json()["result"], json!({}));
 }
 

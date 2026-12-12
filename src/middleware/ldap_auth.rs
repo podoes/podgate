@@ -789,46 +789,90 @@ mod test {
 
     #[test]
     fn ldap_auth_invalid_config_rejected() {
-        for (bad, config) in [
-            ("http address", with(&json!({"address": "http://10.0.0.7"}))),
-            ("path", with(&json!({"address": "ldap://10.0.0.7/dc=x"}))),
+        for (bad, config, names) in [
+            (
+                "http address",
+                with(&json!({"address": "http://10.0.0.7"})),
+                "`address` is `ldap://host[:port]` or `ldaps://host[:port]`",
+            ),
+            (
+                "path",
+                with(&json!({"address": "ldap://10.0.0.7/dc=x"})),
+                "`address` is a host and an optional port, with no path",
+            ),
             (
                 "credentials",
                 with(&json!({"address": "ldap://u:p@10.0.0.7"})),
+                "no path, query or credentials",
             ),
-            ("no base", with(&json!({"base_dn": ""}))),
-            ("attribute", with(&json!({"attribute": "u id"}))),
-            ("attribute digit first", with(&json!({"attribute": "1uid"}))),
-            ("bind_dn alone", with(&json!({"bind_dn": "cn=svc,dc=x"}))),
-            ("password alone", with(&json!({"bind_password": "x"}))),
+            (
+                "no base",
+                with(&json!({"base_dn": ""})),
+                "`base_dn` is not empty",
+            ),
+            (
+                "attribute",
+                with(&json!({"attribute": "u id"})),
+                "`attribute` is a name of letters, digits and `-`",
+            ),
+            (
+                "attribute digit first",
+                with(&json!({"attribute": "1uid"})),
+                "`attribute` is a name of letters, digits and `-`",
+            ),
+            (
+                "bind_dn alone",
+                with(&json!({"bind_dn": "cn=svc,dc=x"})),
+                "`bind_dn` and `bind_password` are set together",
+            ),
+            (
+                "password alone",
+                with(&json!({"bind_password": "x"})),
+                "`bind_dn` and `bind_password` are set together",
+            ),
             (
                 "filter in direct mode",
                 with(&json!({"search_filter": "(a=b)"})),
+                "`search_filter` is for search mode",
             ),
             (
                 "bad filter",
                 with(&json!({"bind_dn": "cn=s", "bind_password": "x", "search_filter": "(a>=1)"})),
+                "`search_filter`: invalid LDAP filter",
             ),
             (
                 "unparenthesized filter",
                 with(&json!({"bind_dn": "cn=s", "bind_password": "x", "search_filter": "a=b"})),
+                "`search_filter` is a parenthesized RFC 4515 filter",
             ),
             (
                 "forward Authorization",
                 with(&json!({"forward_username_header": "authorization"})),
+                "`forward_username_header`: authorization cannot carry a user name",
             ),
-            ("cache", with(&json!({"cache_secs": 3601}))),
-            ("starttls", with(&json!({"starttls": true}))),
+            (
+                "cache",
+                with(&json!({"cache_secs": 3601})),
+                "`cache_secs` is in 0..=3600",
+            ),
+            (
+                "starttls",
+                with(&json!({"starttls": true})),
+                "unknown field `starttls`",
+            ),
             (
                 "transport with plain ldap",
                 with(&json!({"transport": "t"})),
+                "the transport sets TLS options and `address` is not a TLS address",
             ),
             (
                 "unknown transport",
                 with(&json!({"transport": "missing", "address": "ldaps://10.0.0.7"})),
+                "transport missing is not declared by the app",
             ),
         ] {
-            assert!(compile(&config).is_err(), "{bad}");
+            let err = compile(&config).expect_err(bad);
+            assert!(err.message.contains(names), "{bad}: {}", err.message);
         }
 
         // The stage ANDs the user's filter with the attribute match, one level deeper: a filter

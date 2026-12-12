@@ -180,6 +180,24 @@ impl Pki {
         }
     }
 
+    /// An OCSP-signing responder certificate valid from `not_before` to `not_after` (year,
+    /// month, day).
+    fn delegated_during(&self, not_before: (i32, u8, u8), not_after: (i32, u8, u8)) -> Delegated {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("responder key");
+        let mut params = CertificateParams::new(Vec::<String>::new()).expect("responder params");
+        params.distinguished_name = name("delegated responder");
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::OcspSigning];
+        params.not_before = rcgen::date_time_ymd(not_before.0, not_before.1, not_before.2);
+        params.not_after = rcgen::date_time_ymd(not_after.0, not_after.1, not_after.2);
+        let cert = params
+            .signed_by(&key, &self.issuer)
+            .expect("sign responder");
+        Delegated {
+            cert: X509::from_der(cert.der()).expect("parse responder"),
+            key,
+        }
+    }
+
     fn ca(&self) -> X509 {
         X509::from_der(&self.der).expect("parse CA")
     }
@@ -533,6 +551,28 @@ fn ocsp_delegated_responder_without_eku_refused() {
 }
 
 #[test]
+fn ocsp_delegated_responder_outside_its_validity_refused() {
+    let pki = Pki::new("ca");
+    let leaf = pki.leaf("a.test", Extras::MustStaple, "http://127.0.0.1:1/");
+    let now = SystemTime::now();
+    for (not_before, not_after, why) in [
+        ((2020, 1, 1), (2021, 1, 1), "expired in 2021"),
+        ((2090, 1, 1), (2091, 1, 1), "not valid before 2090"),
+    ] {
+        let delegated = pki.delegated_during(not_before, not_after);
+        let mut answer = Answer::good(&leaf, &pki, now);
+        answer.responder = ResponderId::ByName(delegated.cert.tbs_certificate.subject.clone());
+        answer.certs = Some(vec![delegated.cert.clone()]);
+        let response = answer.sign(&delegated.key);
+        assert_eq!(
+            check(&leaf, &pki, &response, now),
+            Err(Reason::ResponderNotAuthorized),
+            "a responder certificate {why} must not vouch for a response"
+        );
+    }
+}
+
+#[test]
 fn ocsp_policy_modes_choose_certificates() {
     let pki = Pki::new("ca");
     let url = "http://127.0.0.1:1/";
@@ -693,6 +733,40 @@ fn ocsp_old_staple_kept_while_refresh_fails() {
         0.0,
     );
     assert_eq!(staple_of(&staples, &table), Some(vec![1, 2, 3]));
+}
+
+#[test]
+fn ocsp_revoked_answer_drops_the_staple_a_good_one_gave() {
+    let pki = Pki::new("ca");
+    let leaf = pki.leaf("a.test", Extras::MustStaple, "http://127.0.0.1:1/");
+    let table = table_with(&leaf);
+    let staples = Staples::default();
+    let now = SystemTime::now();
+    let job = staples.tick(&table, now, 8).remove(0);
+    staples.finish(
+        job.fingerprint(),
+        Outcome::Verified(verified(now, Duration::from_secs(3600))),
+        now,
+        0.5,
+    );
+    assert_eq!(staple_of(&staples, &table), Some(vec![1, 2, 3]));
+    assert_eq!(staples.len(), 1);
+
+    let refresh = staples
+        .tick(&table, now + Duration::from_secs(1800), 8)
+        .remove(0);
+    staples.finish(
+        refresh.fingerprint(),
+        Outcome::Failed(Reason::Revoked),
+        now + Duration::from_secs(1800),
+        0.0,
+    );
+    assert_eq!(
+        staple_of(&staples, &table),
+        None,
+        "a handshake after a revoked answer must carry no staple, though the old one has not expired"
+    );
+    assert!(staples.is_empty(), "the registry holds no staple for it");
 }
 
 #[test]

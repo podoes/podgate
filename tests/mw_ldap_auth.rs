@@ -7,7 +7,7 @@ use crate::common;
 
 use base64::Engine as _;
 use common::heads::HeadUpstream;
-use common::ldap::Ldap;
+use common::ldap::{Entry, Ldap};
 use common::{Podgate, app, serving, snapshot, with_middleware};
 use serde_json::{Value, json};
 
@@ -254,5 +254,146 @@ async fn ldap_the_user_reaches_the_upstream_and_the_credential_does_not() {
             .last()
             .to_ascii_lowercase()
             .contains("authorization: basic")
+    );
+}
+
+fn entry(dn: &str, uid: &str, password: &str) -> Entry {
+    Entry {
+        dn: dn.into(),
+        attributes: vec![
+            ("uid".into(), vec![uid.into()]),
+            ("objectClass".into(), vec!["person".into()]),
+        ],
+        password: password.into(),
+    }
+}
+
+const UNAVAILABLE: &str = r#"{"error":"authentication unavailable"}"#;
+
+#[tokio::test]
+async fn ldap_a_directory_that_never_answers_is_a_503_within_timeout_ms() {
+    let ldap = Ldap::start(Ldap::default_directory()).await;
+    ldap.set_stall(true);
+    let (podgate, upstream) = start(&address(&ldap), json!({"timeout_ms": 300})).await;
+
+    let began = std::time::Instant::now();
+    let stalled = get(&podgate, "alice", "wonderland").await;
+    let waited = began.elapsed();
+    assert_eq!(
+        (stalled.status, stalled.body.as_str()),
+        (503, UNAVAILABLE),
+        "a bind nobody answers must not sign the user in (after {waited:?}): {stalled:?}"
+    );
+    assert!(
+        waited < std::time::Duration::from_secs(3),
+        "timeout_ms is 300 but the check took {waited:?}"
+    );
+    assert_eq!(ldap.connections(), 1, "the directory was dialled");
+    assert!(upstream.heads().is_empty(), "{:?}", upstream.heads());
+}
+
+#[tokio::test]
+async fn ldap_search_mode_refuses_two_entries_with_the_same_uid_without_a_user_bind() {
+    let mut directory = Ldap::default_directory();
+    directory.push(entry(
+        "uid=alice-twin,ou=people,dc=example,dc=com",
+        "alice",
+        "wonderland",
+    ));
+    let ldap = Ldap::start(directory).await;
+    let (podgate, upstream) = start(&address(&ldap), search_mode()).await;
+
+    let ambiguous = get(&podgate, "alice", "wonderland").await;
+    assert_eq!(
+        ambiguous.status, 401,
+        "two entries answer to uid alice, so nobody is alice: {ambiguous:?}"
+    );
+    assert_eq!(ldap.searches(), 1);
+    assert_eq!(
+        ldap.binds(),
+        1,
+        "only the service account bound; no bind as either alice entry"
+    );
+    assert!(upstream.heads().is_empty());
+
+    assert_eq!(
+        get(&podgate, "bob", "builder").await.status,
+        200,
+        "a unique uid still signs in"
+    );
+}
+
+#[tokio::test]
+async fn ldap_direct_mode_a_user_name_cannot_name_a_deeper_entry() {
+    let mut directory = Ldap::default_directory();
+    directory.push(entry(
+        "uid=alice,ou=admins,ou=people,dc=example,dc=com",
+        "alice",
+        "admin-secret",
+    ));
+    let ldap = Ldap::start(directory).await;
+    let (podgate, upstream) = start(&address(&ldap), json!({})).await;
+
+    let injected = get(&podgate, "alice,ou=admins", "admin-secret").await;
+    assert_eq!(
+        injected.status, 401,
+        "`alice,ou=admins` is one RDN value, not a path to the admin entry: {injected:?}"
+    );
+    assert_eq!(ldap.binds(), 1, "the bind was tried and refused");
+    assert!(upstream.heads().is_empty());
+    assert_eq!(get(&podgate, "alice", "wonderland").await.status, 200);
+}
+
+/// The tenant's `podgate_tenant_buffer_bytes{tenant="t1"}` or its `_peak`.
+async fn buffer_series(podgate: &Podgate, name: &str) -> u64 {
+    let metrics = podgate.admin_get("/metrics").await.body;
+    let prefix = format!("{name}{{tenant=\"t1\"}} ");
+    metrics
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .unwrap_or_else(|| panic!("no {name} series for t1: {metrics}"))
+        .parse()
+        .expect("integer sample")
+}
+
+#[tokio::test]
+async fn ldap_the_tenant_charge_is_released_after_every_kind_of_check() {
+    // One check reserves 2 * 64 KiB + 16 KiB (`CHARGE`); the default tenant budget is 1 MiB, so
+    // a charge that is never released starves the tenant after 7 checks.
+    const CHARGE: u64 = 147_456;
+    let ldap = Ldap::start(Ldap::default_directory()).await;
+    let (podgate, _upstream) = start(&address(&ldap), json!({"timeout_ms": 200})).await;
+
+    let mut statuses = vec![get(&podgate, "alice", "wonderland").await.status];
+    statuses.push(get(&podgate, "alice", "wrong").await.status);
+    ldap.set_down(true);
+    for _ in 0..2 {
+        statuses.push(get(&podgate, "alice", "wonderland").await.status);
+    }
+    ldap.set_down(false);
+    ldap.set_busy_code(Some(51));
+    for _ in 0..2 {
+        statuses.push(get(&podgate, "alice", "wonderland").await.status);
+    }
+    ldap.set_busy_code(None);
+    ldap.set_stall(true);
+    for _ in 0..3 {
+        statuses.push(get(&podgate, "alice", "wonderland").await.status);
+    }
+    assert_eq!(
+        statuses,
+        [200, 401, 503, 503, 503, 503, 503, 503, 503],
+        "each check ended as it should"
+    );
+
+    assert_eq!(
+        buffer_series(&podgate, "podgate_tenant_buffer_bytes").await,
+        0,
+        "9 checks later the tenant still holds buffer bytes: the charge is not released"
+    );
+    assert_eq!(
+        buffer_series(&podgate, "podgate_tenant_buffer_bytes_peak").await,
+        CHARGE,
+        "a check charges the tenant once, and never two at a time here"
     );
 }

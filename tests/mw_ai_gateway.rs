@@ -380,6 +380,25 @@ async fn ai_gateway_a_model_override_is_refused_unless_allowed() {
 }
 
 #[tokio::test]
+async fn ai_gateway_an_allowed_model_matches_the_whole_name_not_a_prefix() {
+    let (podgate, model, _dir) = start(&[gateway(json!({
+        "provider": "openai", "credential": "prod", "model": "gpt-4o",
+        "allow_model_override": true, "allowed_models": ["gpt-4o"],
+    }))])
+    .await;
+    let refused = send(&podgate, chat(r#"{"model":"gpt-4o-x","messages":[]}"#)).await;
+    assert_eq!(refused.status, 400, "gpt-4o-x is not gpt-4o: {refused:?}");
+    assert_eq!(refused.body, r#"{"error":"model not allowed"}"#);
+    assert!(
+        model.calls().is_empty(),
+        "a refused model never reaches the provider"
+    );
+
+    let allowed = send(&podgate, chat(r#"{"model":"gpt-4o","messages":[]}"#)).await;
+    assert_eq!(allowed.status, 200, "{allowed:?}");
+}
+
+#[tokio::test]
 async fn ai_gateway_a_pinned_model_replaces_the_clients_choice() {
     let (podgate, model, _dir) = start(&[gateway(
         json!({"provider": "openai", "credential": "prod", "model": "gpt-4o"}),

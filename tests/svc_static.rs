@@ -727,6 +727,19 @@ async fn static_max_file_bytes_404() {
 }
 
 #[tokio::test]
+async fn static_a_file_of_exactly_max_file_bytes_is_served() {
+    let site = Site::start().await;
+    site.serve_ok(json!({ "root": "site", "max_file_bytes": 13 }))
+        .await;
+    let exact = site.get("/hello.txt").await;
+    assert_eq!(
+        (exact.status, exact.body.as_str()),
+        (200, "hello static\n"),
+        "the 13 byte file is not over a limit of 13: {exact:?}"
+    );
+}
+
+#[tokio::test]
 async fn static_runs_the_middleware_chain() {
     let site = Site::start().await;
     let chained = common::with_middleware(

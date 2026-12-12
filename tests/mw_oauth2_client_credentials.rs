@@ -279,3 +279,44 @@ async fn client_credentials_client_mode_exchanges_the_callers_credentials() {
     );
     assert_eq!(upstream.heads().len(), 2);
 }
+
+#[tokio::test]
+async fn client_credentials_client_mode_maps_the_endpoint_refusals_to_401_and_the_rest_to_502() {
+    let idp = Idp::start().await;
+    let upstream = HeadUpstream::start().await;
+    let podgate = Podgate::start().await;
+    let a = with_middleware(
+        app("a", &["a.test"], &[serving("r1", upstream.addr)]),
+        "token",
+        "oauth2_client_credentials",
+        json!({"token_url": idp.url("/token"), "mode": "client"}),
+    );
+    let response = podgate.push_snapshot(&snapshot(1, &[a])).await;
+    assert_eq!(response.status, 200, "{response:?}");
+
+    // alice:wonderland
+    let credentials = [("authorization", "Basic YWxpY2U6d29uZGVybGFuZA==")];
+    for (status, body) in [(400, r#"{"error":"invalid_grant"}"#), (401, "{}")] {
+        idp.override_token(status, body);
+        let refused = podgate.get_with_headers("a.test", "/", &credentials).await;
+        assert_eq!(
+            (refused.status, refused.body.as_str()),
+            (401, r#"{"error":"unauthorized"}"#),
+            "the endpoint answered HTTP {status}, the caller's credentials are wrong: {refused:?}"
+        );
+        assert_eq!(
+            refused.header("www-authenticate"),
+            Some("Basic realm=\"podgate\"")
+        );
+    }
+    for status in [403, 500] {
+        idp.override_token(status, "{}");
+        let broken = podgate.get_with_headers("a.test", "/", &credentials).await;
+        assert_eq!(
+            (broken.status, broken.body.as_str()),
+            (502, r#"{"error":"token endpoint unavailable"}"#),
+            "HTTP {status} is not a verdict on the caller: {broken:?}"
+        );
+    }
+    assert!(upstream.heads().is_empty(), "{:?}", upstream.heads());
+}

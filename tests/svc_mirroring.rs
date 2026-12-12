@@ -1170,7 +1170,7 @@ async fn mirror_never_copies_the_key_an_ai_gateway_adds() {
     push(&podgate, 1, gateway).await;
     let body = r#"{"messages":[]}"#;
     let request = format!(
-        "POST /v1/chat/completions HTTP/1.1\r\nHost: a.test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: a.test\r\nX-Trace: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let response = podgate.send_raw(request.as_bytes()).await;
@@ -1183,6 +1183,12 @@ async fn mirror_never_copies_the_key_an_ai_gateway_adds() {
         !copy.head.to_ascii_lowercase().contains("api-key")
             && !copy.head.contains("sk-mirror-planted-77"),
         "the provider key reached the mirror: {}",
+        copy.head
+    );
+    assert_eq!(
+        copy.header("x-trace"),
+        Some("1"),
+        "only the key is withheld, the client's other headers are copied: {}",
         copy.head
     );
 }

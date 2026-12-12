@@ -960,7 +960,6 @@ async fn l4_catch_all_never_takes_a_name_another_tenant_claims() {
     // `b.test` is `t2`'s: its router does not match this hello, and the catch-all of `t1`
     // does not get the name instead.
     assert_eq!(tag("b.test", &[]).await, None);
-    // Two tenants that can both take any name are a conflict, even with the allowance.
     let both = [
         tcp_app(
             "one",
@@ -970,15 +969,20 @@ async fn l4_catch_all_never_takes_a_name_another_tenant_claims() {
         ),
         tcp_app("two", "t2", &[catch_all], &[("svc", theirs.addr)]),
     ];
-    let mut allowed = snap(2, &both);
-    allowed["entry_points"] = json!([]);
-    let codes = refusal(&podgate, &allowed).await;
-    assert!(
-        codes
-            .iter()
-            .all(|code| code == "catch_all_not_allowed" || code == "cross_tenant_catch_all")
+    let mut shared = snap(2, &both);
+    shared["entry_points"] = json!([]);
+    assert_eq!(
+        refusal(&podgate, &shared).await,
+        ["catch_all_not_allowed"],
+        "only t1 may catch every name"
     );
-    assert!(codes.contains(&"cross_tenant_catch_all".to_owned()) || codes.len() == 1);
+    // Two tenants that can both take any name are a conflict, even when both are allowed to.
+    let both_allowed =
+        Podgate::start_with_entry_points(&ENTRY_POINTS, &[("CATCH_ALL_TENANTS", "t1,t2")]).await;
+    assert_eq!(
+        refusal(&both_allowed, &shared).await,
+        ["cross_tenant_catch_all"]
+    );
 }
 
 #[tokio::test]

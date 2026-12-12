@@ -238,6 +238,10 @@ pub const HTML: u8 = 3;
 pub const STRING_RESULT: u8 = 4;
 pub const STATUS_500: u8 = 5;
 pub const NO_ANSWER: u8 = 6;
+/// `initialize` answers a revision the gateway does not speak, whatever it was offered.
+pub const OLD_REVISION: u8 = 7;
+/// `tools/list` holds one tool per page and names the next page in `nextCursor`.
+pub const PAGED: u8 = 8;
 
 /// How a fake MCP server behaves, switchable while it runs.
 pub struct Behavior {
@@ -332,10 +336,33 @@ impl Behavior {
                     "Mcp-Session-Id".to_owned(),
                     format!("{}-s{number}", self.name),
                 ));
+                let revision = if mode == OLD_REVISION {
+                    json!("2024-11-05")
+                } else {
+                    request["params"]["protocolVersion"].clone()
+                };
                 format!(
-                    r#"{{"protocolVersion":{},"capabilities":{{"tools":{{}}}},"serverInfo":{{"name":"{}","version":"1"}}}}"#,
-                    request["params"]["protocolVersion"], self.name
+                    r#"{{"protocolVersion":{revision},"capabilities":{{"tools":{{}}}},"serverInfo":{{"name":"{}","version":"1"}}}}"#,
+                    self.name
                 )
+            }
+            "tools/list" if mode == PAGED => {
+                let first = request["params"]["cursor"]
+                    .as_str()
+                    .and_then(|cursor| cursor.strip_prefix("page-"))
+                    .and_then(|number| number.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let page = self
+                    .tools
+                    .get(first)
+                    .cloned()
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                if first + 1 < self.tools.len() {
+                    json!({"tools": page, "nextCursor": format!("page-{}", first + 1)}).to_string()
+                } else {
+                    json!({"tools": page}).to_string()
+                }
             }
             "tools/list" => json!({"tools": self.tools}).to_string(),
             "tools/call" => {
@@ -476,7 +503,37 @@ impl Client {
     /// One request on its own connection; the body is written whole, and a refusal that arrives
     /// before the body is written out is still read.
     pub async fn send(&self, method: &str, headers: &[(&str, &str)], body: &[u8]) -> Resp {
-        let stream = TcpStream::connect(self.addr).await.expect("connect");
+        let mut head = self.head(method, headers);
+        if !body.is_empty() {
+            head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        }
+        head.push_str("\r\n");
+        let mut request = head.into_bytes();
+        request.extend_from_slice(body);
+        self.exchange(request).await
+    }
+
+    /// Like [`Self::send`], but the body goes out as `Transfer-Encoding: chunked`, one chunk for
+    /// each of `chunks`, so no length is declared before the body is read.
+    pub async fn send_chunked(
+        &self,
+        method: &str,
+        headers: &[(&str, &str)],
+        chunks: &[&[u8]],
+    ) -> Resp {
+        let mut head = self.head(method, headers);
+        head.push_str("Transfer-Encoding: chunked\r\n\r\n");
+        let mut request = head.into_bytes();
+        for chunk in chunks {
+            request.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
+            request.extend_from_slice(chunk);
+            request.extend_from_slice(b"\r\n");
+        }
+        request.extend_from_slice(b"0\r\n\r\n");
+        self.exchange(request).await
+    }
+
+    fn head(&self, method: &str, headers: &[(&str, &str)]) -> String {
         let mut head = format!(
             "{method} /mcp HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n",
             self.host
@@ -490,12 +547,13 @@ impl Client {
         for (name, value) in headers {
             head.push_str(&format!("{name}: {value}\r\n"));
         }
-        if !body.is_empty() {
-            head.push_str(&format!("Content-Length: {}\r\n", body.len()));
-        }
-        head.push_str("\r\n");
-        let mut request = head.into_bytes();
-        request.extend_from_slice(body);
+        head
+    }
+
+    /// One request on its own connection; the request is written whole, and a refusal that
+    /// arrives before the body is written out is still read.
+    async fn exchange(&self, request: Vec<u8>) -> Resp {
+        let stream = TcpStream::connect(self.addr).await.expect("connect");
         let mut raw = Vec::new();
         let (mut reader, mut writer) = stream.into_split();
         // A refusal that comes before the body is read arrives while the body is still being

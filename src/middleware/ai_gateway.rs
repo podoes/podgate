@@ -886,10 +886,21 @@ mod test {
 
     #[test]
     fn ai_gateway_describe_shows_no_key() {
-        let shown = gateway(json!({})).describe().to_string();
+        let mut bound = gateway(json!({}));
+        let mut value = HeaderValue::from_static("Bearer sk-planted-key-7c1e");
+        value.set_sensitive(true);
+        bound.0.auth = Some(Auth {
+            name: AUTHORIZATION,
+            value,
+        });
+        let shown = bound.describe().to_string();
         assert!(
             shown.contains("gpt-4o") && shown.contains("prod"),
             "{shown}"
+        );
+        assert!(
+            !shown.contains("sk-planted-key-7c1e") && !shown.contains("Bearer"),
+            "describe shows the bound key: {shown}"
         );
     }
 }

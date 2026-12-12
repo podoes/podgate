@@ -44,6 +44,8 @@ struct State {
     down: AtomicBool,
     /// Milliseconds the token endpoint waits before it answers.
     token_delay_ms: AtomicU64,
+    /// Milliseconds the introspection endpoint waits before it answers.
+    introspect_delay_ms: AtomicU64,
     /// Token -> the introspection answer for it. A token that is not here is inactive.
     tokens: Mutex<HashMap<String, Value>>,
     /// The `expires_in` the token endpoint answers with; `None` leaves the field out.
@@ -54,6 +56,8 @@ struct State {
     client: Mutex<Option<(String, String)>>,
     /// The introspection endpoint answers this status and body instead of the table's.
     introspect_override: Mutex<Option<(u16, String)>>,
+    /// The token endpoint answers this status and body instead of a token.
+    token_override: Mutex<Option<(u16, String)>>,
     last_introspect: Mutex<Call>,
     last_token: Mutex<Call>,
 }
@@ -104,6 +108,16 @@ impl Idp {
     /// Makes the introspection endpoint answer `status` and `body` whatever the token is.
     pub fn override_introspection(&self, status: u16, body: &str) {
         *self.state.introspect_override.lock().expect("override") = Some((status, body.to_owned()));
+    }
+
+    /// Makes the introspection endpoint wait `ms` milliseconds before it answers.
+    pub fn set_introspect_delay_ms(&self, ms: u64) {
+        self.state.introspect_delay_ms.store(ms, Ordering::SeqCst);
+    }
+
+    /// Makes the token endpoint answer `status` and `body` whatever the client presents.
+    pub fn override_token(&self, status: u16, body: &str) {
+        *self.state.token_override.lock().expect("override") = Some((status, body.to_owned()));
     }
 
     /// Sets `expires_in` of the token endpoint's answers (`None`: the field is left out).
@@ -195,6 +209,10 @@ async fn serve(mut stream: TcpStream, state: Arc<State>) {
     } else if path == "/introspect" {
         state.introspect_calls.fetch_add(1, Ordering::SeqCst);
         *state.last_introspect.lock().expect("last") = call.clone();
+        let delay = state.introspect_delay_ms.load(Ordering::SeqCst);
+        if delay > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
         if let Some((status, body)) = state.introspect_override.lock().expect("override").clone() {
             reply(status, &body)
         } else {
@@ -216,7 +234,10 @@ async fn serve(mut stream: TcpStream, state: Arc<State>) {
         }
         *state.last_token.lock().expect("last") = call.clone();
         let allowed = state.client.lock().expect("client").clone();
-        if allowed.is_some_and(|(id, secret)| !presents(&call, &id, &secret)) {
+        let forced = state.token_override.lock().expect("override").clone();
+        if let Some((status, body)) = forced {
+            reply(status, &body)
+        } else if allowed.is_some_and(|(id, secret)| !presents(&call, &id, &secret)) {
             reply(401, r#"{"error":"invalid_client"}"#)
         } else {
             let mut body = json!({

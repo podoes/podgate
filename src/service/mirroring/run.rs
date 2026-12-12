@@ -635,6 +635,7 @@ mod test {
             ("content-length", "5"),
             ("authorization", "Bearer t"),
             ("cookie", "sid=1"),
+            ("proxy-authorization", "Basic cHJveHk6cHc="),
             ("accept", "text/plain"),
             ("x-user", "ann"),
             (MARKER, "spoofed"),
@@ -656,6 +657,7 @@ mod test {
             "content-length",
             "authorization",
             "cookie",
+            "proxy-authorization",
         ] {
             assert!(!names.contains(&gone), "{gone} stays out: {names:?}");
         }
@@ -667,7 +669,13 @@ mod test {
             &Credentials::default(),
         )
         .expect("copy");
-        assert!(with.headers.contains_key("authorization") && with.headers.contains_key("cookie"));
+        assert!(
+            with.headers.contains_key("authorization")
+                && with.headers.contains_key("cookie")
+                && with.headers.contains_key("proxy-authorization"),
+            "forward_credentials keeps every credential header: {:?}",
+            with.headers
+        );
         assert!(
             with.headers.contains_key("x-user"),
             "identity goes with credentials"

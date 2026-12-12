@@ -1618,40 +1618,129 @@ mod test {
             "an oct key makes HS256 fine"
         );
         let cases = [
-            json!({"keys": good()["keys"]}),
-            with(&json!({"algorithms": []})),
-            with(&json!({"algorithms": ["none"]})),
-            with(&json!({"algorithms": ["ES256", "ES256"]})),
-            with(&json!({"algorithms": ["ES256", "HS256"]})),
-            json!({"algorithms": ["ES256"]}),
-            json!({"algorithms": ["ES256"], "keys": {"keys": []}, "jwks_uri": "no"}),
-            with(&json!({"jwks_uri": "ftp://10.0.0.1/jwks"})),
-            with(&json!({"jwks_uri": "https://-bad-.example/jwks"})),
-            with(&json!({"jwks_uri": "https://user@10.0.0.1/jwks"})),
-            with(&json!({"jwks_uri": "http://10.0.0.1/jwks", "transport": "t"})),
-            with(&json!({"transport": "t"})),
-            with(&json!({"leeway_secs": 301})),
-            with(&json!({"max_token_age_secs": 0})),
-            with(&json!({"issuer": ""})),
-            with(&json!({"audiences": [""]})),
-            with(&json!({"required_claims": {"role": []}})),
-            with(&json!({"required_claims": {"role": [{"a": 1}]}})),
-            with(&json!({"token_sources": []})),
-            with(&json!({"token_sources": [{}]})),
-            with(&json!({"token_sources": [{"cookie": "a b"}]})),
-            with(&json!({"token_sources": [{"cookie": "a", "scheme": "Bearer"}]})),
-            with(&json!({"token_sources": [{"header": "cookie"}]})),
-            with(&json!({"token_sources": [{"header": "host"}]})),
-            with(&json!({"token_sources": [{"query": "t"}, {"query": "t"}]})),
-            with(&json!({"forward_claims": {"sub": "x-forwarded-for"}})),
-            with(&json!({"forward_claims": {"sub": "Authorization"}})),
-            with(&json!({"forward_claims": {"sub": "bad name"}})),
-            with(&json!({"forward_claims": {"a": "x-user", "b": "X-User"}})),
-            with(&json!({"unknown": true})),
+            (
+                json!({"keys": good()["keys"]}),
+                "missing field `algorithms`",
+            ),
+            (with(&json!({"algorithms": []})), "`algorithms` is empty"),
+            (
+                with(&json!({"algorithms": ["none"]})),
+                "(\"none\" is never accepted)",
+            ),
+            (
+                with(&json!({"algorithms": ["ES256", "ES256"]})),
+                "`algorithms` lists ES256 twice",
+            ),
+            (
+                with(&json!({"algorithms": ["ES256", "HS256"]})),
+                "HS256, HS384 and HS512 need an `oct` key in `keys`",
+            ),
+            (
+                json!({"algorithms": ["ES256"]}),
+                "needs `keys`, `jwks_uri` or both",
+            ),
+            (
+                json!({"algorithms": ["ES256"], "keys": {"keys": []}, "jwks_uri": "no"}),
+                "jwks_uri \"no\" must be an absolute http:// or https:// URL",
+            ),
+            (
+                with(&json!({"jwks_uri": "ftp://10.0.0.1/jwks"})),
+                "jwks_uri \"ftp://10.0.0.1/jwks\" must be an absolute http:// or https:// URL",
+            ),
+            (
+                with(&json!({"jwks_uri": "https://-bad-.example/jwks"})),
+                "jwks_uri \"https://-bad-.example/jwks\" must be an absolute",
+            ),
+            (
+                with(&json!({"jwks_uri": "https://user@10.0.0.1/jwks"})),
+                "jwks_uri carries credentials",
+            ),
+            (
+                with(&json!({"jwks_uri": "http://10.0.0.1/jwks", "transport": "t"})),
+                "the transport sets TLS options and jwks_uri is plain http://",
+            ),
+            (
+                with(&json!({"transport": "t"})),
+                "`transport` needs `jwks_uri`",
+            ),
+            (
+                with(&json!({"leeway_secs": 301})),
+                "`leeway_secs` is at most 300",
+            ),
+            (
+                with(&json!({"max_token_age_secs": 0})),
+                "`max_token_age_secs` is at least 1",
+            ),
+            (
+                with(&json!({"issuer": ""})),
+                "`issuer` and `audiences` are not empty",
+            ),
+            (
+                with(&json!({"audiences": [""]})),
+                "`issuer` and `audiences` are not empty",
+            ),
+            (
+                with(&json!({"required_claims": {"role": []}})),
+                "`required_claims`: \"role\" needs a name and 1 to 32 values",
+            ),
+            (
+                with(&json!({"required_claims": {"role": [{"a": 1}]}})),
+                "untagged enum Want",
+            ),
+            (
+                with(&json!({"token_sources": []})),
+                "`token_sources` lists 1 to 8 places",
+            ),
+            (
+                with(&json!({"token_sources": [{}]})),
+                "each entry has exactly one of `header`, `cookie` and `query`",
+            ),
+            (
+                with(&json!({"token_sources": [{"cookie": "a b"}]})),
+                "\"a b\" is not a cookie name",
+            ),
+            (
+                with(&json!({"token_sources": [{"cookie": "a", "scheme": "Bearer"}]})),
+                "`scheme` only with `header`",
+            ),
+            (
+                with(&json!({"token_sources": [{"header": "cookie"}]})),
+                "read a cookie with {\"cookie\": name}, not the cookie header",
+            ),
+            (
+                with(&json!({"token_sources": [{"header": "host"}]})),
+                "host frames the message or belongs to the connection",
+            ),
+            (
+                with(&json!({"token_sources": [{"query": "t"}, {"query": "t"}]})),
+                "`token_sources` names a place twice",
+            ),
+            (
+                with(&json!({"forward_claims": {"sub": "x-forwarded-for"}})),
+                "`forward_claims`: \"x-forwarded-for\" cannot carry a claim",
+            ),
+            (
+                with(&json!({"forward_claims": {"sub": "Authorization"}})),
+                "`forward_claims`: \"Authorization\" cannot carry a claim",
+            ),
+            (
+                with(&json!({"forward_claims": {"sub": "bad name"}})),
+                "`forward_claims`: \"bad name\" is not a header name",
+            ),
+            (
+                with(&json!({"forward_claims": {"a": "x-user", "b": "X-User"}})),
+                "`forward_claims` writes header x-user from two claims",
+            ),
+            (with(&json!({"unknown": true})), "unknown field `unknown`"),
         ];
-        for (n, case) in cases.iter().enumerate() {
+        for (n, (case, names)) in cases.iter().enumerate() {
             let err = compile(case).expect_err(&format!("case {n}: {case}"));
             assert_eq!(err.code, "invalid_middleware", "case {n}: {}", err.message);
+            assert!(
+                err.message.contains(names),
+                "case {n}: {case}: {}",
+                err.message
+            );
         }
         let err = compile(&with(
             &json!({"jwks_uri": "http://10.0.0.1/j", "transport": "nope"}),

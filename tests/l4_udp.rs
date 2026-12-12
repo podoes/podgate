@@ -275,6 +275,55 @@ async fn udp_session_charges_tenant() {
     );
 }
 
+/// A refusal that giving up one session cannot cure (the tenant's budget was lowered under the
+/// sessions it holds) costs the table one session, not every session a newcomer could replace.
+#[tokio::test]
+async fn udp_uncurable_refusal_evicts_one_session_only() {
+    let podgate = start().await;
+    let up = echo("A").await;
+    let mut pushed = reserved(1, &[udp_app(&[up], &json!({}), &json!({}))]);
+    pushed["tenants"][0]["budget"]["max_buffer_bytes"] = json!(16384);
+    push(&podgate, &pushed).await;
+    let entry = podgate.entry_addr("dns");
+    let mut singles = Vec::new();
+    for name in ["a", "b", "c", "d"] {
+        let socket = client().await;
+        assert!(ask(&socket, entry, name.as_bytes(), WAIT).await.is_some());
+        singles.push(socket);
+    }
+    let charged = "podgate_tenant_buffer_bytes{tenant=\"t1\"}";
+    assert_eq!(metric(&podgate, charged).await, 16384);
+
+    // Two sessions' worth of budget now, four sessions held: the newcomer needs three of them gone.
+    pushed["version"] = json!(2);
+    pushed["tenants"][0]["budget"]["max_buffer_bytes"] = json!(8192);
+    push(&podgate, &pushed).await;
+    let newcomer = client().await;
+    assert!(
+        ask(&newcomer, entry, b"e", SILENCE).await.is_none(),
+        "the newcomer cannot be admitted by giving up one session"
+    );
+    assert_eq!(
+        metric(
+            &podgate,
+            "podgate_udp_dropped_total{reason=\"over_budget\"}"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        metric(
+            &podgate,
+            "podgate_udp_sessions_closed_total{reason=\"evicted\"}"
+        )
+        .await,
+        1,
+        "one eviction per newcomer, then the refusal stands"
+    );
+    assert_eq!(metric(&podgate, "podgate_udp_sessions").await, 3);
+    assert_eq!(metric(&podgate, charged).await, 12288);
+}
+
 #[tokio::test]
 async fn udp_removed_server_closes_sessions() {
     let podgate = start().await;

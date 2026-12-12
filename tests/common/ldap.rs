@@ -10,8 +10,9 @@
 //!   server do ("unauthenticated" bind). A test uses it to prove the client refuses such a bind
 //!   before it reaches the wire. The connection stays unauthenticated, so a search on it is
 //!   refused.
-//! - `set_down` and `set_busy_code` make the server an unreliable one: closed connections, or a
-//!   result code such as 51 (busy) or 52 (unavailable) for every bind.
+//! - `set_down`, `set_stall` and `set_busy_code` make the server an unreliable one: closed
+//!   connections, requests that are never answered, or a result code such as 51 (busy) or 52
+//!   (unavailable) for every bind.
 //!
 //! Everything is bounded: a message is at most `ber::MAX_MESSAGE` bytes, a malformed or oversize
 //! request closes its connection, and a silent client is dropped after `IDLE`.
@@ -64,6 +65,7 @@ struct State {
     searches: AtomicUsize,
     connections: AtomicUsize,
     down: AtomicBool,
+    stall: AtomicBool,
     busy_code: AtomicU64,
     last_filter: Mutex<Option<String>>,
 }
@@ -98,6 +100,7 @@ impl Ldap {
             searches: AtomicUsize::new(0),
             connections: AtomicUsize::new(0),
             down: AtomicBool::new(false),
+            stall: AtomicBool::new(false),
             busy_code: AtomicU64::new(NO_CODE),
             last_filter: Mutex::new(None),
         });
@@ -157,6 +160,12 @@ impl Ldap {
         self.state.down.store(down, Ordering::SeqCst);
     }
 
+    /// While `stall` is true, a connection reads its requests and never answers one: a directory
+    /// that accepts and hangs. Requests that arrive then are not counted.
+    pub fn set_stall(&self, stall: bool) {
+        self.state.stall.store(stall, Ordering::SeqCst);
+    }
+
     /// With `Some(code)`, every bind answers resultCode `code` (51 busy, 52 unavailable, ...)
     /// without looking at the password. `None` restores the normal check.
     pub fn set_busy_code(&self, code: Option<u32>) {
@@ -207,6 +216,9 @@ async fn serve(mut stream: TcpStream, state: Arc<State>) {
             buffer.drain(..used);
             if state.down.load(Ordering::SeqCst) {
                 return;
+            }
+            if state.stall.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
             }
             let Some(reply) = answer(&state, &mut bound, request) else {
                 return;

@@ -1195,6 +1195,71 @@ mod test {
     }
 
     #[test]
+    fn read_body_sets_the_eof_bit_on_the_last_chunk_only_and_continues_where_it_stopped() {
+        // The 6-byte body `abcdef` is read in two 4-byte reads. The guest keeps what each read
+        // returned (the bytes at 0 and 16, the EOF bit of each) and writes them as the body:
+        // `abcd`, `ef`, then the two bits and the two counts.
+        let plugin = compile(
+            r#"(module
+            (import "http_handler" "read_body" (func $read (param i32 i32 i32) (result i64)))
+            (import "http_handler" "write_body" (func $write (param i32 i32 i32)))
+            (memory (export "memory") 1)
+            (func (export "handle_request") (result i64)
+              (local $first i64) (local $second i64)
+              (local.set $first (call $read (i32.const 0) (i32.const 0) (i32.const 4)))
+              (local.set $second (call $read (i32.const 0) (i32.const 16) (i32.const 4)))
+              (i32.store8 (i32.const 32) (i32.wrap_i64 (i64.shr_u (local.get $first) (i64.const 32))))
+              (i32.store8 (i32.const 33) (i32.wrap_i64 (i64.shr_u (local.get $second) (i64.const 32))))
+              (i32.store8 (i32.const 34) (i32.wrap_i64 (local.get $first)))
+              (i32.store8 (i32.const 35) (i32.wrap_i64 (local.get $second)))
+              (call $write (i32.const 0) (i32.const 0) (i32.const 4))
+              (call $write (i32.const 0) (i32.const 16) (i32.const 2))
+              (call $write (i32.const 0) (i32.const 32) (i32.const 4))
+              (i64.const 1)))"#,
+        )
+        .expect("compiles");
+        let held = BodyIn::Held(Bytes::from_static(b"abcdef"));
+        let finished = done(plugin.handle_request(call(), view(held)).expect("runs"));
+        assert_eq!(
+            finished.edits.body.as_deref(),
+            Some(&b"abcdef\x00\x01\x04\x02"[..]),
+            "`abcd` then `ef` (the second read continues at offset 4), EOF bits [0, 1] (only the \
+             read that reaches the end of the body sets it), counts [4, 2]"
+        );
+    }
+
+    #[test]
+    fn write_body_refuses_more_than_128_kib() {
+        // 3 pages of memory. One write of exactly 128 KiB fits; one more byte does not.
+        let guest = |bytes: u32| {
+            format!(
+                r#"(module
+                (import "http_handler" "write_body" (func $write (param i32 i32 i32)))
+                (memory (export "memory") 3)
+                (func (export "handle_request") (result i64)
+                  (call $write (i32.const 0) (i32.const 0) (i32.const 131072))
+                  (call $write (i32.const 0) (i32.const 0) (i32.const {bytes}))
+                  (i64.const 1)))"#
+            )
+        };
+        let fits = compile(&guest(0)).expect("compiles");
+        let finished = done(
+            fits.handle_request(call(), view(BodyIn::Absent))
+                .expect("runs"),
+        );
+        assert_eq!(finished.edits.body.map(|body| body.len()), Some(131_072));
+
+        let over = compile(&guest(1)).expect("compiles");
+        let err = over
+            .handle_request(call(), view(BodyIn::Absent))
+            .expect_err("131073 bytes written to a body are refused");
+        assert!(
+            format!("{err:#}").contains("more than 131072 bytes written to a body"),
+            "the guest's error names the cap: {err:#}"
+        );
+    }
+
+    #[test]
     fn an_import_podgate_does_not_provide_is_refused_at_load() {
         let err = compile(
             r#"(module

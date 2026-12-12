@@ -65,6 +65,11 @@ struct Rig {
 }
 
 async fn start_with(wat: &str, config: Value, fuel: u64) -> Rig {
+    start_budgeted(wat, config, fuel, None).await
+}
+
+/// [`start_with`], with the tenant's buffer budget set to `max_buffer_bytes` when given.
+async fn start_budgeted(wat: &str, config: Value, fuel: u64, max_buffer_bytes: Option<u64>) -> Rig {
     let module = module("guest", wat);
     let file = plugins_file(&module, &["t1"], fuel);
     let podgate = Podgate::start_with_env(&[("HTTP_WASM_PLUGINS_FILE", file.text())]).await;
@@ -75,7 +80,11 @@ async fn start_with(wat: &str, config: Value, fuel: u64) -> Rig {
         "http_wasm",
         json!({"plugin": "demo", "config": config}),
     );
-    let response = podgate.push_snapshot(&snapshot(1, &[guarded])).await;
+    let mut pushed = snapshot(1, &[guarded]);
+    if let Some(bytes) = max_buffer_bytes {
+        pushed["tenants"][0]["budget"]["max_buffer_bytes"] = json!(bytes);
+    }
+    let response = podgate.push_snapshot(&pushed).await;
     assert_eq!(response.status, 200, "{response:?}");
     Rig {
         podgate,
@@ -83,6 +92,19 @@ async fn start_with(wat: &str, config: Value, fuel: u64) -> Rig {
         _module: module,
         _file: file,
     }
+}
+
+/// The instance memory a plugin is charged per run: `max_memory_bytes` of [`plugins_file`].
+const INSTANCE_BYTES: u64 = 524_288;
+
+/// Value of the series `name{tenant="t1"}` in the proxy's metrics.
+async fn series(podgate: &Podgate, name: &str) -> u64 {
+    let prefix = format!("{name}{{tenant=\"t1\"}} ");
+    let metrics = podgate.admin_get("/metrics").await.body;
+    metrics
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .map_or(0, |value| value.parse().expect("integer sample"))
 }
 
 async fn start(wat: &str) -> Rig {
@@ -164,6 +186,11 @@ async fn http_wasm_answers_the_request_itself_and_the_upstream_never_sees_it() {
         rig.upstream.heads().is_empty(),
         "next = 0 stops the request"
     );
+    assert_eq!(
+        response.header("content-length"),
+        Some("6"),
+        "the framing is podgate's: the length of `denied`, not the guest's 999: {response:?}"
+    );
 }
 
 #[tokio::test]
@@ -207,6 +234,47 @@ async fn http_wasm_a_response_header_set_in_handle_request_reaches_the_client() 
     let response = rig.podgate.get("a.test", "/").await;
     assert_eq!(response.status, 200, "{response:?}");
     assert_eq!(response.header("x-early"), Some("1"));
+}
+
+/// A guest that sets `name: value` on the response in `handle_response`.
+fn response_header_guest(name: &str, value: &str) -> String {
+    guest(
+        &format!(
+            r#"(data (i32.const 0) "{name}")
+               (data (i32.const 32) "{value}")"#
+        ),
+        &format!(
+            r#"(func (export "handle_request") (result i64) (i64.const 1))
+               (func (export "handle_response") (param i32 i32)
+                 (call $set_header_value (i32.const 1) (i32.const 0) (i32.const {}) (i32.const 32) (i32.const {})))"#,
+            name.len(),
+            value.len()
+        ),
+    )
+}
+
+#[tokio::test]
+async fn http_wasm_a_framing_header_a_plugin_sets_on_the_response_never_reaches_the_client() {
+    // The upstream's answer is `ok` with `Content-Length: 2`.
+    for (name, value) in [("content-length", "999"), ("transfer-encoding", "chunked")] {
+        let rig = start(&response_header_guest(name, value)).await;
+        let response = rig.podgate.get("a.test", "/").await;
+        assert_eq!(
+            (response.status, response.body.as_str()),
+            (200, "ok"),
+            "{name}: {response:?}"
+        );
+        assert_eq!(
+            response.header("content-length"),
+            Some("2"),
+            "{name}: the client's framing is the upstream's, not the guest's: {response:?}"
+        );
+        assert_eq!(
+            response.header("transfer-encoding"),
+            None,
+            "{name}: the guest cannot make the response chunked: {response:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -331,12 +399,64 @@ async fn http_wasm_a_get_can_be_given_a_body() {
 }
 
 #[tokio::test]
+async fn http_wasm_a_chunked_request_the_plugin_rewrote_reaches_the_upstream_with_a_length() {
+    // One guest reads the body and replaces it; the other writes a body without reading the
+    // client's, which stays unheld and chunked until the host frames the new one.
+    let writes_only = guest(
+        r#"(data (i32.const 0) "new:")"#,
+        r#"(func (export "handle_request") (result i64)
+             (call $write_body (i32.const 0) (i32.const 0) (i32.const 4))
+             (i64.const 1))"#,
+    );
+    for (wat, sent) in [(body_guest(), "new:hello"), (writes_only, "new:")] {
+        let rig = start(&wat).await;
+        let response = rig
+            .podgate
+            .send_raw(
+                b"POST / HTTP/1.1\r\nHost: a.test\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n",
+            )
+            .await;
+        assert_eq!(response.status, 200, "{sent}: {response:?}");
+        let head = rig.upstream.last().to_ascii_lowercase();
+        assert!(
+            head.contains(&format!("content-length: {}\r\n", sent.len())),
+            "the length of the new body, `{sent}`: {head}"
+        );
+        assert!(
+            !head.contains("transfer-encoding"),
+            "a Content-Length body is not also chunked: {head}"
+        );
+        assert_eq!(rig.upstream.bodies(), vec![sent.as_bytes().to_vec()]);
+    }
+}
+
+#[tokio::test]
 async fn http_wasm_a_body_over_64_kib_is_refused_for_a_plugin_that_reads_it() {
     let rig = start(&body_guest()).await;
     let big = "x".repeat(70_000);
     let response = rig.podgate.send_raw(&post("/", &big)).await;
     assert_eq!(response.status, 413, "{response:?}");
     assert!(rig.upstream.heads().is_empty());
+}
+
+#[tokio::test]
+async fn http_wasm_a_body_over_128_kib_written_by_the_plugin_is_a_500() {
+    // Grows the memory to three pages and writes 128 KiB and one byte in one call.
+    let wat = guest(
+        "",
+        r#"(func (export "handle_request") (result i64)
+             (drop (memory.grow (i32.const 1)))
+             (call $write_body (i32.const 0) (i32.const 0) (i32.const 131073))
+             (i64.const 1))"#,
+    );
+    let rig = start(&wat).await;
+    let response = rig.podgate.get("a.test", "/").await;
+    assert_eq!(response.status, 500, "{response:?}");
+    assert_eq!(response.body, r#"{"error":"internal error"}"#);
+    assert!(
+        rig.upstream.heads().is_empty(),
+        "the request that failed in the guest never reached the upstream"
+    );
 }
 
 #[tokio::test]
@@ -351,6 +471,17 @@ async fn http_wasm_a_plugin_that_never_reads_the_body_streams_it() {
     let response = rig.podgate.send_raw(&post("/", &big)).await;
     assert_eq!(response.status, 200, "{response:?}");
     assert_eq!(rig.upstream.bodies().first().map(Vec::len), Some(100_000));
+    // A body a plugin could be given whole (under 64 KiB) is no more charged when it does not
+    // ask for it.
+    let small = "x".repeat(60_000);
+    let response = rig.podgate.send_raw(&post("/", &small)).await;
+    assert_eq!(response.status, 200, "{response:?}");
+    assert_eq!(rig.upstream.bodies().get(1).map(Vec::len), Some(60_000));
+    assert_eq!(
+        series(&rig.podgate, "podgate_tenant_buffer_bytes_peak").await,
+        INSTANCE_BYTES,
+        "only the instance was charged: a body that is not read is not held, so not charged either"
+    );
 }
 
 #[tokio::test]
@@ -373,6 +504,58 @@ async fn http_wasm_running_out_of_fuel_is_a_500_and_the_next_request_is_fine() {
     assert!(rig.upstream.heads().is_empty());
     let fine = rig.podgate.get("a.test", "/").await;
     assert_eq!(fine.status, 200, "{fine:?}");
+}
+
+#[tokio::test]
+async fn http_wasm_a_trapped_instance_gives_its_memory_charge_back() {
+    // Spins when the request has `x-loop`, traps on `unreachable` when it has `x-trap`.
+    let wat = guest(
+        r#"(data (i32.const 0) "x-loop")
+           (data (i32.const 16) "x-trap")"#,
+        r#"(func (export "handle_request") (result i64)
+             (if (i64.ne (call $get_header_values (i32.const 0) (i32.const 0) (i32.const 6) (i32.const 64) (i32.const 8)) (i64.const 0))
+               (then (loop $forever (br $forever))))
+             (if (i64.ne (call $get_header_values (i32.const 0) (i32.const 16) (i32.const 6) (i32.const 64) (i32.const 8)) (i64.const 0))
+               (then unreachable))
+             (i64.const 1))"#,
+    );
+    // A budget for one instance and a little more: a charge that is not given back refuses the
+    // next request.
+    let rig = start_budgeted(&wat, json!({}), 100_000, Some(INSTANCE_BYTES + 2_000)).await;
+    for (header, how) in [
+        ("x-loop", "ran out of fuel"),
+        ("x-trap", "hit `unreachable`"),
+    ] {
+        let trapped = rig
+            .podgate
+            .get_with_headers("a.test", "/", &[(header, "1")])
+            .await;
+        assert_eq!(trapped.status, 500, "{header}: {trapped:?}");
+
+        // The 500 is written before the run's charge is dropped.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let held = series(&rig.podgate, "podgate_tenant_buffer_bytes").await;
+            if held == 0 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the guest {how} and its {held} bytes of instance memory are still charged to the tenant"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let fine = rig.podgate.get("a.test", "/").await;
+        assert_eq!(
+            fine.status, 200,
+            "a budget of exactly one instance admits the request after the guest {how}: {fine:?}"
+        );
+    }
+    assert_eq!(
+        series(&rig.podgate, "podgate_tenant_buffer_bytes_peak").await,
+        INSTANCE_BYTES,
+        "the runs were charged one instance each, never two at once"
+    );
 }
 
 #[tokio::test]
