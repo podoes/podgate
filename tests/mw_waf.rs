@@ -234,6 +234,47 @@ async fn waf_a_chunked_body_over_the_limit_is_refused() {
 }
 
 #[tokio::test]
+async fn waf_an_upgrade_header_does_not_exempt_a_body_from_inspection() {
+    let rig = start(json!({"ruleset": "crs"})).await;
+    let body = "user=admin&pass=1'%20OR%20'1'='1";
+    for upgrade in ["websocket", "h2c"] {
+        let request = format!(
+            "POST /login HTTP/1.1\r\nHost: a.test\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nUpgrade: {upgrade}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let blocked = rig.podgate.send_raw(request.as_bytes()).await;
+        assert_eq!(
+            blocked.status, 403,
+            "an injection behind `Upgrade: {upgrade}` is blocked: {blocked:?}"
+        );
+    }
+    let chunked = format!(
+        "POST /login HTTP/1.1\r\nHost: a.test\r\nContent-Type: application/x-www-form-urlencoded\r\nTransfer-Encoding: chunked\r\nUpgrade: websocket\r\nConnection: close\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+        body.len()
+    );
+    let blocked = rig.podgate.send_raw(chunked.as_bytes()).await;
+    assert_eq!(
+        blocked.status, 403,
+        "a chunked injection behind `Upgrade` is blocked: {blocked:?}"
+    );
+    assert!(
+        rig.upstream.bodies().is_empty(),
+        "no injection reached the upstream: {:?}",
+        rig.upstream.bodies()
+    );
+
+    let handshake = rig
+        .podgate
+        .send_raw(b"GET /chat HTTP/1.1\r\nHost: a.test\r\nUpgrade: websocket\r\nConnection: close\r\n\r\n")
+        .await;
+    assert_eq!(
+        handshake.status, 200,
+        "a handshake has no body to hold: {handshake:?}"
+    );
+    assert_eq!(rig.upstream.heads().len(), 1);
+}
+
+#[tokio::test]
 async fn waf_a_rule_set_is_named_by_the_operator_and_listed_for_the_tenant() {
     let file = rulesets(&["t2"]);
     let podgate = Podgate::start_with_env(&[("WAF_RULESETS_FILE", file.text())]).await;

@@ -635,6 +635,30 @@ async fn ai_prompt_too_large_413() {
 }
 
 #[tokio::test]
+async fn ai_prompt_cap_holds_behind_an_upgrade_header() {
+    clear_of_midnight().await;
+    let mut config = limited(1000, "deny");
+    config["max_prompt_bytes"] = json!(100);
+    let rig = rig(config, Reply::json(&chat(1, 1))).await;
+    let big = prompt(false, &format!(",\"pad\":\"{}\"", "x".repeat(200)));
+    let refused = send(
+        &rig.podgate,
+        &request(
+            "k",
+            "application/json",
+            big.as_bytes(),
+            "Upgrade: websocket\r\n",
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, 413, "{}", refused.text());
+    assert!(
+        rig.model.calls().is_empty(),
+        "the model never saw the prompt"
+    );
+}
+
+#[tokio::test]
 async fn ai_non_json_body_is_not_held() {
     clear_of_midnight().await;
     let mut config = limited(1_000_000, "deny");

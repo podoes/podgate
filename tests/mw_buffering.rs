@@ -338,6 +338,45 @@ async fn buffering_413_on_content_length() {
 }
 
 #[tokio::test]
+async fn buffering_an_upgrade_header_does_not_lift_the_request_limit() {
+    let upstream = Recorder::start(Reply::Body(b"ok".to_vec())).await;
+    let podgate = serve(
+        1 << 20,
+        &[(
+            "a.test",
+            upstream.addr,
+            json!({ "max_request_body_bytes": 10 }),
+        )],
+    )
+    .await;
+
+    let declared = exchange(
+        &podgate,
+        &post(
+            "a.test",
+            "Upgrade: websocket\r\nContent-Length: 20\r\n",
+            &[b'x'; 20],
+        ),
+    )
+    .await;
+    assert_eq!(declared.status, 413, "{}", declared.text());
+    let streamed = exchange(
+        &podgate,
+        &post(
+            "a.test",
+            "Upgrade: websocket\r\nTransfer-Encoding: chunked\r\n",
+            &chunked(&[&[b'x'; 8], &[b'x'; 8]]),
+        ),
+    )
+    .await;
+    assert_eq!(streamed.status, 413, "{}", streamed.text());
+    assert!(
+        upstream.seen().iter().all(|seen| seen.body.len() <= 10),
+        "no body over the limit reached the upstream"
+    );
+}
+
+#[tokio::test]
 async fn buffering_413_on_chunked_overflow() {
     let upstream = Recorder::start(Reply::Body(b"ok".to_vec())).await;
     let podgate = serve(

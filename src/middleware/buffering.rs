@@ -26,7 +26,7 @@
 //!   (Pingora has already sent the head by then). A response that ends in HTTP/2 trailers is
 //!   released ahead of them ([`Kind::response_before_trailers`]).
 //!
-//! `Upgrade` and `CONNECT` requests are exempt: a WebSocket is not a body.
+//! `CONNECT` requests and bodiless `Upgrade` handshakes are exempt: a WebSocket is not a body.
 //!
 //! A gRPC call (`application/grpc*`, gRPC-Web included) is never held, in either direction: its
 //! request and response are streams that run together for as long as the call lives, so a held
@@ -210,9 +210,11 @@ pub(super) fn expects_continue(request: &RequestHeader) -> bool {
             .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"100-continue"))
 }
 
-/// A request whose body is not a body: a WebSocket handshake or a tunnel.
-fn exempt(session: &Session) -> bool {
-    session.is_upgrade_req() || session.req_header().method == Method::CONNECT
+/// A request whose body is not a body: a tunnel, or a WebSocket handshake. An `Upgrade` header
+/// alone is not enough: until the `101`, a body the request declares is an ordinary body.
+fn exempt(session: &mut Session) -> bool {
+    session.req_header().method == Method::CONNECT
+        || (session.is_upgrade_req() && session.is_body_empty())
 }
 
 /// A gRPC or gRPC-Web call: `application/grpc`, `application/grpc+proto`,

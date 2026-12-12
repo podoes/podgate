@@ -259,7 +259,6 @@ impl Waf {
     ) -> pingora::Result<Result<Option<Bytes>, AppError>> {
         let parts = &*self.0;
         if !parts.inspect_body
-            || cx.session.is_upgrade_req()
             || cx.session.req_header().method == Method::CONNECT
             || cx.session.is_body_empty()
         {

@@ -48,7 +48,7 @@ A concurrent burst can overspend by what is in flight: the check before the mode
 
 The check takes nothing: it asks whether the key has anything left. Every answer the stage touches says what is left, in the names OpenAI's own limits use: `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens` and `x-ratelimit-reset-tokens`, taken from the window with the least left, as of before this request. An upstream's own `x-ratelimit-*-tokens` headers are replaced.
 
-A JSON request body (`application/json` or `+json`) is held in memory before the model is dialled: it is read whole, charged to the tenant's `max_buffer_bytes` first, and goes to the model through Pingora's 64 KiB replay buffer, which is why `max_prompt_bytes` stops at 65536. A body of another type is not held and not capped; its bytes are counted for the estimate. `Upgrade` and `CONNECT` requests are ignored.
+A JSON request body (`application/json` or `+json`) is held in memory before the model is dialled: it is read whole, charged to the tenant's `max_buffer_bytes` first, and goes to the model through Pingora's 64 KiB replay buffer, which is why `max_prompt_bytes` stops at 65536. A body of another type is not held and not capped; its bytes are counted for the estimate. `CONNECT` requests are ignored; an `Upgrade` header does not exempt a body the request declares.
 
 ## Streaming
 

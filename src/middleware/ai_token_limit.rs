@@ -298,10 +298,7 @@ fn len(bytes: &[u8]) -> u64 {
 
 /// Whether the request carries a JSON body podgate should read: not a tunnel, not empty.
 fn reads_prompt(session: &mut Session) -> bool {
-    if session.is_upgrade_req()
-        || session.req_header().method == Method::CONNECT
-        || session.is_body_empty()
-    {
+    if session.req_header().method == Method::CONNECT || session.is_body_empty() {
         return false;
     }
     media_type_is_json(session.req_header().headers.get(CONTENT_TYPE))

@@ -720,10 +720,7 @@ impl Parts {
         max: usize,
     ) -> pingora::Result<Result<Bytes, AppError>> {
         let session = &mut *cx.session;
-        if session.is_upgrade_req()
-            || session.req_header().method == Method::CONNECT
-            || session.is_body_empty()
-        {
+        if session.req_header().method == Method::CONNECT || session.is_body_empty() {
             return Ok(Ok(Bytes::new()));
         }
         let max64 = u64::try_from(max).unwrap_or(u64::MAX);

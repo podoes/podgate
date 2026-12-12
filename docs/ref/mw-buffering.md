@@ -53,7 +53,7 @@ An HTTP/2 upstream can end a response with trailers instead of a last DATA frame
 
 ## Exempt
 
-`Upgrade` requests and `CONNECT` are exempt from every limit in both directions: a WebSocket is not a body.
+`CONNECT` and a bodiless `Upgrade` handshake are exempt from every limit in both directions: a WebSocket is not a body. An `Upgrade` request that declares a body (`Content-Length` or chunked) is limited like any other (`tests/mw_buffering.rs` `buffering_an_upgrade_header_does_not_lift_the_request_limit`).
 
 A gRPC call (`Content-Type` `application/grpc`, `application/grpc+...`, or gRPC-Web `application/grpc-web...`) is never held, whatever `buffer_request` and `buffer_response` say. Its request and response are streams that run together: a held request would wait for a body that a bidirectional or client-streaming call only ends after the response, and a held response would withhold every message until the call ends. The request limit (`max_request_body_bytes`) still counts the stream, so it caps the whole call, not each message; `max_response_body_bytes` needs `buffer_response` and so does not apply. `tests/grpc.rs` `grpc_not_compressed_or_buffered`.
 

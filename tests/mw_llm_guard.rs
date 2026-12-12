@@ -443,6 +443,38 @@ async fn guard_block_is_403() {
 }
 
 #[tokio::test]
+async fn guard_an_upgrade_header_does_not_skip_the_guard() {
+    let podgate = Podgate::start().await;
+    let (up, g) = (
+        model().await,
+        Server::start(|_| block("violence", "rule 7 of the policy")).await,
+    );
+    push(
+        &podgate,
+        &snapshot(
+            1,
+            &[site(
+                "a",
+                "a.test",
+                up.addr,
+                &[guard("g1", g.addr, &Value::Null)],
+                &Value::Null,
+            )],
+        ),
+    )
+    .await;
+
+    let body = chat("do something bad");
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: a.test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nUpgrade: websocket\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let answer = send(&podgate, request.as_bytes()).await;
+    assert_eq!(answer.status, 403, "{}", answer.wire_text());
+    assert_eq!(up.requests(), 0, "the model never saw the prompt");
+}
+
+#[tokio::test]
 async fn guard_block_hides_reason() {
     let podgate = Podgate::start().await;
     let (up, g) = (

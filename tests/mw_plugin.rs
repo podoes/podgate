@@ -424,6 +424,44 @@ async fn plugin_request_body_phase() {
     assert_eq!(server.calls().len(), 1, "an oversized body is never sent");
 }
 
+#[tokio::test]
+async fn plugin_request_body_phase_sees_a_body_behind_an_upgrade_header() {
+    let dir = Dir::new("upgrade-body");
+    let upstream = up().await;
+    let (server, plugins) = started(
+        &dir,
+        "body",
+        Arc::new(|_| Reply::Decision(Decision::default())),
+    )
+    .await;
+    let podgate = Podgate::start_with_env(&[("PLUGINS_FILE", &plugins)]).await;
+    let config = json!({"phases": ["request_body"], "body": {"max_bytes": 1024}});
+    push(
+        &podgate,
+        &snap(
+            1,
+            &[("t1", 1, ONE_MIB)],
+            &[site("a", "a.test", "t1", upstream.addr, &config)],
+        ),
+    )
+    .await;
+    let mut stream = TcpStream::connect(podgate.proxy_addr)
+        .await
+        .expect("connect");
+    stream
+        .write_all(
+            b"POST /up HTTP/1.1\r\nHost: a.test\r\nContent-Length: 10\r\nUpgrade: websocket\r\nConnection: close\r\n\r\nhello body",
+        )
+        .await
+        .expect("send");
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.expect("read");
+    assert!(raw.starts_with("HTTP/1.1 200"), "{raw}");
+    let calls = server.calls();
+    assert_eq!(calls.len(), 1, "the plugin was asked about the body");
+    assert_eq!(calls[0].body, b"hello body");
+}
+
 // What the plugin is told.
 
 #[tokio::test]

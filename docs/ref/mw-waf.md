@@ -60,7 +60,7 @@ Include /etc/podgate/waf/crs/rules/*.conf
 
 The body is held whole before the upstream is chosen or dialled, in Pingora's request replay buffer, so the upstream gets exactly the bytes the client sent. The stage charges the tenant's `max_buffer_bytes` for the held body, the engine's copy and its working space (three times the body plus 16 KiB) before it reads a byte.
 
-A request with no body, an upgrade request and a `CONNECT` are inspected by head only.
+A request with no body and a `CONNECT` are inspected by head only. An `Upgrade` header does not exempt a body: a body the request declares is inspected like any other (`tests/mw_waf.rs` `waf_an_upgrade_header_does_not_exempt_a_body_from_inspection`).
 
 The engine always runs the request body phase, because the rules for the query arguments run in it.
 

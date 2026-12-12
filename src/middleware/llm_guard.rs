@@ -520,7 +520,6 @@ impl Kind for LlmGuard {
     async fn request(&self, cx: &mut RequestCx<'_>, state: &mut State) -> pingora::Result<Flow> {
         let parts = &*self.0;
         if !parts.guards.iter().any(|guarded| guarded.phases.request)
-            || cx.session.is_upgrade_req()
             || cx.session.req_header().method == Method::CONNECT
             || cx.session.is_body_empty()
         {
