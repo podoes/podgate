@@ -345,14 +345,6 @@ pub struct State {
     authenticated: bool,
 }
 
-impl State {
-    /// Whether the request carries the identity of a session.
-    #[must_use]
-    pub fn authenticated(&self) -> bool {
-        self.authenticated
-    }
-}
-
 fn invalid(message: impl fmt::Display) -> Invalid {
     Invalid::new("invalid_middleware", format!("oidc: {message}"))
 }
@@ -1321,6 +1313,10 @@ impl Kind for Oidc {
                 audience: self.0.client_id.clone(),
             }
         })
+    }
+
+    fn identified(&self, state: &State) -> bool {
+        state.authenticated
     }
 
     /// The headers a claim is copied into: a mirror does not get them unless it is meant to carry

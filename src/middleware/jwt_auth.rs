@@ -586,14 +586,6 @@ pub struct State {
     verified: bool,
 }
 
-impl State {
-    /// Whether the request carries a verified identity.
-    #[must_use]
-    pub fn verified(&self) -> bool {
-        self.verified
-    }
-}
-
 fn invalid(message: impl std::fmt::Display) -> Invalid {
     Invalid::new("invalid_middleware", format!("jwt_auth: {message}"))
 }
@@ -1260,6 +1252,10 @@ impl Kind for JwtAuth {
     /// or a private `transport` has no login anyone can pin.
     fn login(&self) -> Option<Login> {
         Some(self.0.login.clone())
+    }
+
+    fn identified(&self, state: &State) -> bool {
+        state.verified
     }
 
     /// The headers a claim is copied into, and the header the token came in when it is not

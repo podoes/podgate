@@ -163,9 +163,12 @@ struct Parts {
 #[derive(Debug)]
 pub struct LdapAuth(Box<Parts>);
 
-/// What a request keeps of its stage: nothing.
+/// What a request keeps of its stage.
 #[derive(Debug, Default)]
-pub struct State;
+pub struct State {
+    /// The directory accepted the user.
+    identified: bool,
+}
 
 fn invalid(message: impl std::fmt::Display) -> Invalid {
     Invalid::new("invalid_middleware", format!("ldap_auth: {message}"))
@@ -623,7 +626,7 @@ impl Kind for LdapAuth {
         })))
     }
 
-    async fn request(&self, cx: &mut RequestCx<'_>, _state: &mut State) -> pingora::Result<Flow> {
+    async fn request(&self, cx: &mut RequestCx<'_>, state: &mut State) -> pingora::Result<Flow> {
         // Whatever follows, a client cannot name its own user.
         if let Some(name) = &self.0.forward {
             cx.session.req_header_mut().remove_header(name);
@@ -642,6 +645,7 @@ impl Kind for LdapAuth {
                 let mut claims = Map::new();
                 claims.insert("sub".to_owned(), Value::from(&*user));
                 cx.claims = Some(claims);
+                state.identified = true;
                 Ok(Flow::Continue)
             }
             Err(err) => {
@@ -688,6 +692,10 @@ impl Kind for LdapAuth {
 
     fn login(&self) -> Option<Login> {
         Some(Login::Unpinnable)
+    }
+
+    fn identified(&self, state: &State) -> bool {
+        state.identified
     }
 
     /// The header the user name is copied into, and `Authorization` when it is not removed.

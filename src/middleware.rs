@@ -239,9 +239,9 @@ pub struct RoutedCx<'a> {
     /// a `HEAD`, which is never paged). A cache must neither store nor serve such a response: the
     /// page, not the stored copy, is the answer. Filled by [`run_routed`].
     pub pages: Vec<std::ops::RangeInclusive<u16>>,
-    /// Whether a stage of the chain put an identity into the request (`forward_auth` copied
-    /// headers from its auth service): a cache must neither serve nor store such a request, as
-    /// for one with `Authorization`. Filled by [`run_routed`].
+    /// Whether a stage of the chain identified the request ([`Kind::identified`]): a cache must
+    /// neither serve nor store such a request, as for one with `Authorization`. Filled by
+    /// [`run_routed`].
     pub credentialed: bool,
 }
 
@@ -673,6 +673,14 @@ pub trait Kind: Sized + fmt::Debug + Send + Sync + 'static {
         false
     }
 
+    /// Whether this request carries an identity the stage verified (a key, a password, a token,
+    /// a certificate, an auth service's answer), which the cache key does not know. Every kind
+    /// that lets a request through only once it is identified must answer it: the cache neither
+    /// stores nor serves an identified request.
+    fn identified(&self, _state: &Self::State) -> bool {
+        false
+    }
+
     /// How the stage verifies the claims it puts into [`RequestCx::claims`], for a kind that does:
     /// the issuer it requires and where its keys come from. `None` means the stage fills no
     /// claims. Every kind that sets `RequestCx::claims` must implement it: the developer portal
@@ -855,6 +863,17 @@ macro_rules! kinds {
                         }
                     )*
                     _ => Ok(()),
+                }
+            }
+
+            fn identified(&self, state: &StageState) -> bool {
+                match (self, state) {
+                    $(
+                        (Self::$variant(kind), StageState::$variant(state)) => {
+                            $crate::middleware::Kind::identified(kind, state)
+                        }
+                    )*
+                    _ => false,
                 }
             }
 
@@ -1432,12 +1451,10 @@ pub async fn run_routed(
     state: &mut State,
 ) -> pingora::Result<Flow> {
     cx.pages = page_statuses(stages, chain, cx.session.req_header());
-    cx.credentialed = state.stages.iter().any(|stage| match stage {
-        StageState::ForwardAuth(auth) => auth.identified(),
-        StageState::JwtAuth(auth) => auth.verified(),
-        StageState::Oidc(auth) => auth.authenticated(),
-        StageState::Opa(auth) => auth.identified(),
-        _ => false,
+    cx.credentialed = chain.iter().zip(&state.stages).any(|(index, slot)| {
+        stages
+            .get(*index)
+            .is_some_and(|named| named.stage.identified(slot))
     });
     cx.original = state.original.take();
     let mut flow = Flow::Continue;

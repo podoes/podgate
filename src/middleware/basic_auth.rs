@@ -667,7 +667,8 @@ impl Htpasswd {
 }
 
 impl Kind for BasicAuth {
-    type State = ();
+    /// Whether the stage let a user in.
+    type State = bool;
 
     fn compile(declared: &Declared, _cx: &mut CompileCx<'_>) -> Result<Self, Invalid> {
         let config: Config =
@@ -675,7 +676,7 @@ impl Kind for BasicAuth {
         Self::from_config(config, state::fingerprint(declared))
     }
 
-    async fn request(&self, cx: &mut RequestCx<'_>, _state: &mut ()) -> pingora::Result<Flow> {
+    async fn request(&self, cx: &mut RequestCx<'_>, state: &mut bool) -> pingora::Result<Flow> {
         let who = Who {
             pool: cx.hashing,
             tenant: cx.app.tenant(),
@@ -707,6 +708,7 @@ impl Kind for BasicAuth {
                 if self.remove_header {
                     request.remove_header(&AUTHORIZATION);
                 }
+                *state = true;
                 Ok(Flow::Continue)
             }
             Ok(Verdict::Deny) => {
@@ -736,6 +738,10 @@ impl Kind for BasicAuth {
                 }
             }
         }
+    }
+
+    fn identified(&self, state: &bool) -> bool {
+        *state
     }
 
     fn describe(&self) -> Value {

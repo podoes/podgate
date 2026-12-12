@@ -796,7 +796,8 @@ fn user_entry(line: &str, realm: &str) -> Result<(Box<str>, User), Invalid> {
 }
 
 impl Kind for DigestAuth {
-    type State = ();
+    /// Whether the stage let a user in.
+    type State = bool;
 
     fn compile(declared: &Declared, _cx: &mut CompileCx<'_>) -> Result<Self, Invalid> {
         let config: Config =
@@ -876,7 +877,7 @@ impl Kind for DigestAuth {
         })))
     }
 
-    async fn request(&self, cx: &mut RequestCx<'_>, _state: &mut ()) -> pingora::Result<Flow> {
+    async fn request(&self, cx: &mut RequestCx<'_>, state: &mut bool) -> pingora::Result<Flow> {
         let now = unix_now();
         let client = cx.forwarded.known_client();
         let source = source_key(client);
@@ -919,6 +920,7 @@ impl Kind for DigestAuth {
                 if self.remove_header {
                     request.remove_header(&AUTHORIZATION);
                 }
+                *state = true;
                 Ok(Flow::Continue)
             }
             Verdict::Busy | Verdict::OverBudget => {
@@ -960,6 +962,10 @@ impl Kind for DigestAuth {
                 }
             }
         }
+    }
+
+    fn identified(&self, state: &bool) -> bool {
+        *state
     }
 
     fn describe(&self) -> Value {

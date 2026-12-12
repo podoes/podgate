@@ -632,6 +632,75 @@ async fn cache_authorization_bypass() {
     );
 }
 
+/// The page of `user` at `/me`, cached through `stage` declared before the cache. The upstream
+/// personalises by the header the stage forwards and sends no `Vary`, as an upstream behind an
+/// auth stage may: the cache, not the upstream, must keep one user's page from another.
+async fn me_through(
+    stage: &str,
+    kind: &str,
+    config: Value,
+    users: [&[(&str, &str)]; 2],
+) -> [Got; 2] {
+    let backend = Backend::start(|seen, _| {
+        let who = seen.header("x-user").unwrap_or("nobody").to_owned();
+        Reply::ok(&format!("page for {who}")).fresh(60)
+    })
+    .await;
+    let podgate = Podgate::start().await;
+    let site = with_middleware(
+        app("a", &["a.test"], &[serving("r1", backend.addr)]),
+        stage,
+        kind,
+        config,
+    );
+    let site = with_middleware(site, "c", "cache", json!({}));
+    let pushed = podgate.push_snapshot(&snapshot(1, &[site])).await;
+    assert_eq!(pushed.status, 200, "{pushed:?}");
+    let first = get_with(&podgate, "/me", users[0]).await;
+    let second = get_with(&podgate, "/me", users[1]).await;
+    [first, second]
+}
+
+#[tokio::test]
+async fn cache_never_serves_one_identified_user_the_page_of_another() {
+    let [alice, bob] = me_through(
+        "key",
+        "api_key",
+        json!({"key_source": {"header": "x-api-key"}, "forward_id_header": "x-user",
+               "keys": [{"id": "alice", "sha256": "677509799af78b2efa2f2af71d0f906e0a0c50c048efd3b515625f788e92b99a"},
+                        {"id": "bob", "sha256": "7a3d637bc601f7000cc2c33141c8c8a7554e02e319fa8b293a0c88c613b77620"}]}),
+        [&[("x-api-key", "alpha-key")], &[("x-api-key", "beta-key")]],
+    )
+    .await;
+    assert_eq!(alice.text(), "page for alice");
+    assert_eq!(
+        (bob.result(), bob.text().as_str()),
+        ("bypass", "page for bob"),
+        "an api_key identity is never answered from the cache"
+    );
+
+    let users = json!({"users": [
+        format!("alice:{}", bcrypt::hash("pa", 4).expect("hash")),
+        format!("bob:{}", bcrypt::hash("pb", 4).expect("hash")),
+    ], "header_field": "x-user", "remove_header": true});
+    let [alice, bob] = me_through(
+        "auth",
+        "basic_auth",
+        users,
+        [
+            &[("authorization", "Basic YWxpY2U6cGE=")],
+            &[("authorization", "Basic Ym9iOnBi")],
+        ],
+    )
+    .await;
+    assert_eq!(alice.text(), "page for alice");
+    assert_eq!(
+        (bob.result(), bob.text().as_str()),
+        ("bypass", "page for bob"),
+        "a basic_auth identity is never answered from the cache, even once Authorization is removed"
+    );
+}
+
 #[tokio::test]
 async fn cache_request_cookie_bypass() {
     let backend = Backend::start(|_, n| Reply::ok(&format!("v{n}")).fresh(60)).await;

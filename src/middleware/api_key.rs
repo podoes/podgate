@@ -123,9 +123,12 @@ struct Parts {
 #[derive(Debug)]
 pub struct ApiKey(Box<Parts>);
 
-/// What a request keeps of its `api_key` stage: nothing.
+/// What a request keeps of its `api_key` stage.
 #[derive(Debug, Default)]
-pub struct State;
+pub struct State {
+    /// A key was accepted.
+    identified: bool,
+}
 
 fn invalid(message: impl std::fmt::Display) -> Invalid {
     Invalid::new("invalid_middleware", format!("api_key: {message}"))
@@ -329,7 +332,7 @@ impl Kind for ApiKey {
         })))
     }
 
-    async fn request(&self, cx: &mut RequestCx<'_>, _state: &mut State) -> pingora::Result<Flow> {
+    async fn request(&self, cx: &mut RequestCx<'_>, state: &mut State) -> pingora::Result<Flow> {
         // Whatever follows, a client cannot name its own id.
         if let Some(name) = &self.0.forward_id {
             cx.session.req_header_mut().remove_header(name);
@@ -357,6 +360,7 @@ impl Kind for ApiKey {
         claims.insert("sub".to_owned(), Value::from(id));
         claims.extend(self.0.claims[index].clone());
         cx.claims = Some(claims);
+        state.identified = true;
         Ok(Flow::Continue)
     }
 
@@ -378,6 +382,10 @@ impl Kind for ApiKey {
     /// pinned.
     fn login(&self) -> Option<Login> {
         Some(Login::Unpinnable)
+    }
+
+    fn identified(&self, state: &State) -> bool {
+        state.identified
     }
 
     /// The header the id is copied into, and the header the key came in when it is not removed.

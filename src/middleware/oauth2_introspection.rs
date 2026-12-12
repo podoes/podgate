@@ -138,9 +138,12 @@ struct Parts {
 #[derive(Debug)]
 pub struct Oauth2Introspection(Box<Parts>);
 
-/// What a request keeps of its stage: nothing.
+/// What a request keeps of its stage.
 #[derive(Debug, Default)]
-pub struct State;
+pub struct State {
+    /// The token was found active and met every requirement.
+    identified: bool,
+}
 
 fn invalid(message: impl std::fmt::Display) -> Invalid {
     Invalid::new(
@@ -415,7 +418,7 @@ impl Kind for Oauth2Introspection {
         })))
     }
 
-    async fn request(&self, cx: &mut RequestCx<'_>, _state: &mut State) -> pingora::Result<Flow> {
+    async fn request(&self, cx: &mut RequestCx<'_>, state: &mut State) -> pingora::Result<Flow> {
         // Whatever follows, nothing the client wrote under a name a claim is copied into may reach
         // the upstream.
         for (_, header) in &self.0.forward {
@@ -442,6 +445,7 @@ impl Kind for Oauth2Introspection {
                     }
                 }
                 cx.claims = Some((*claims).clone());
+                state.identified = true;
                 Ok(Flow::Continue)
             }
             Err(err) => {
@@ -486,6 +490,10 @@ impl Kind for Oauth2Introspection {
 
     fn login(&self) -> Option<Login> {
         Some(Login::Unpinnable)
+    }
+
+    fn identified(&self, state: &State) -> bool {
+        state.identified
     }
 
     /// The headers a claim is copied into.

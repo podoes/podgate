@@ -144,14 +144,6 @@ pub struct State {
     identified: bool,
 }
 
-impl State {
-    /// Whether the request carries headers the policy set.
-    #[must_use]
-    pub fn identified(&self) -> bool {
-        self.identified
-    }
-}
-
 /// The `input` of the call.
 #[derive(Serialize)]
 struct Input<'a> {
@@ -551,6 +543,10 @@ impl Kind for Opa {
 
     fn carries_identity(&self, name: &HeaderName) -> bool {
         self.sets(name)
+    }
+
+    fn identified(&self, state: &State) -> bool {
+        state.identified
     }
 
     fn describe(&self) -> Value {

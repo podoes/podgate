@@ -154,14 +154,6 @@ pub struct State {
     identified: bool,
 }
 
-impl State {
-    /// Whether the request carries headers copied from the auth service.
-    #[must_use]
-    pub fn identified(&self) -> bool {
-        self.identified
-    }
-}
-
 fn invalid(message: impl std::fmt::Display) -> Invalid {
     Invalid::new("invalid_middleware", format!("forward_auth: {message}"))
 }
@@ -577,6 +569,10 @@ impl Kind for ForwardAuth {
 
     fn carries_identity(&self, name: &HeaderName) -> bool {
         self.copies(name)
+    }
+
+    fn identified(&self, state: &State) -> bool {
+        state.identified
     }
 
     /// The address without its query string, which may carry a key for the auth service.

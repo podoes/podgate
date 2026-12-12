@@ -277,7 +277,8 @@ fn invalid(message: impl Into<String>) -> Invalid {
 }
 
 impl Kind for PassTlsClientCert {
-    type State = ();
+    /// Whether the request came with a verified client certificate.
+    type State = bool;
 
     fn compile(declared: &Declared, cx: &mut CompileCx<'_>) -> Result<Self, Invalid> {
         let config: Config = serde_json::from_value(Value::Object(declared.config.clone()))
@@ -295,10 +296,11 @@ impl Kind for PassTlsClientCert {
         Ok(Self { config })
     }
 
-    async fn request(&self, cx: &mut RequestCx<'_>, _state: &mut ()) -> pingora::Result<Flow> {
+    async fn request(&self, cx: &mut RequestCx<'_>, state: &mut bool) -> pingora::Result<Flow> {
         let Some(chain) = clientauth::verified_chain(cx.session, cx.app) else {
             return Ok(Flow::Continue);
         };
+        *state = true;
         // shortcut: both values are rebuilt for every request; cache them on the connection
         // when a profile shows the x509 parse.
         let pem = self.config.pem.then(|| pem_value(chain));
@@ -323,6 +325,10 @@ impl Kind for PassTlsClientCert {
             request.insert_header(name, value)?;
         }
         Ok(Flow::Continue)
+    }
+
+    fn identified(&self, state: &bool) -> bool {
+        *state
     }
 
     fn describe(&self) -> Value {
