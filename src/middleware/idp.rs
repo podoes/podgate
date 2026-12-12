@@ -186,10 +186,11 @@ impl Endpoint {
         .with("max_buffer_bytes", max_buffer_bytes))
     }
 
-    /// The URL as written, without a query, for explain.
+    /// The URL as written, without a query (it may carry a key), for explain.
     pub(super) fn display(&self) -> String {
         let scheme = if self.server.tls { "https" } else { "http" };
-        format!("{scheme}://{}{}", self.host, self.target)
+        let path = self.target.split('?').next().unwrap_or_default();
+        format!("{scheme}://{}{path}", self.host)
     }
 
     /// The `host:port` of the server as written, for explain.

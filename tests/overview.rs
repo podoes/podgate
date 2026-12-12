@@ -521,17 +521,21 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
     ]);
     let oidc_secret = plant("oidc-client-secret");
     plants.push(oidc_secret.clone());
-    let (key_hash, introspect_secret, token_secret, ldap_secret) = (
+    let (key_hash, introspect_secret, token_secret, ldap_secret, introspect_query, token_query) = (
         "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".to_owned(),
         plant("introspection-client-secret"),
         plant("token-client-secret"),
         plant("ldap-bind-password"),
+        plant("introspection-url-query"),
+        plant("token-url-query"),
     );
     plants.extend([
         key_hash.clone(),
         introspect_secret.clone(),
         token_secret.clone(),
         ldap_secret.clone(),
+        introspect_query.clone(),
+        token_query.clone(),
     ]);
     let plugin_secret = plant("plugin-config-token");
     plants.push(plugin_secret.clone());
@@ -645,12 +649,12 @@ fn every_kind(plants: &mut Vec<String>) -> Vec<(&'static str, Value)> {
         ),
         (
             "oauth2_introspection",
-            json!({"address": "https://idp.test/introspect", "client_id": "podgate",
+            json!({"address": format!("https://idp.test/introspect?key={introspect_query}"), "client_id": "podgate",
                    "client_secret": introspect_secret}),
         ),
         (
             "oauth2_client_credentials",
-            json!({"token_url": "https://idp.test/token", "mode": "gateway", "client_id": "podgate",
+            json!({"token_url": format!("https://idp.test/token?key={token_query}"), "mode": "gateway", "client_id": "podgate",
                    "client_secret": token_secret}),
         ),
         (
