@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix profile install nixpkgs#devenv
+      - run: devenv shell -- bash scripts/check.sh
+
+  e2e-map:
+    name: e2e / map
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: podoes/prova@v0.1.0
+        with:
+          version: v0.1.0
+      - run: prova check
+      - if: github.event_name == 'pull_request'
+        run: prova check --changed origin/${{ github.base_ref }}
+      - if: github.ref_type == 'tag'
+        run: prova check --release
+
+  e2e-vm:
+    name: e2e / vm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/e2e-bins.sh
+      - uses: podoes/prova@v0.1.0
+        with:
+          version: v0.1.0
+          kvm: true
+      - uses: cachix/install-nix-action@v31
+      - run: prova run --lab vm
+      - if: always()
+        run: prova report target/prova/vm >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prova-vm
+          path: target/prova/vm
