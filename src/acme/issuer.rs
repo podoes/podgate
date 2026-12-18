@@ -270,7 +270,7 @@ impl Issuer {
                     let wait = BACKOFF_FIRST
                         .saturating_mul(1 << (failures - 1).min(10))
                         .min(BACKOFF_MAX);
-                    tracing::warn!(%hosts, %err, retry_in = ?wait, "acme: order failed");
+                    tracing::warn!(%hosts, err = %chain(&err), retry_in = ?wait, "acme: order failed");
                     Gate {
                         until: now + wait,
                         failures,
@@ -464,12 +464,25 @@ impl Acme {
                 Some(account)
             }
             Err(err) => {
-                tracing::warn!(%err, directory = %settings.directory_url, "acme: cannot create the account");
+                tracing::warn!(err = %chain(&err), directory = %settings.directory_url, "acme: cannot create the account");
                 issuer.account_retry = Some(Instant::now() + ACCOUNT_RETRY);
                 None
             }
         }
     }
+}
+
+/// `err` and every cause under it, joined by `: `. A client error alone says `client error
+/// (Connect)` and hides whether the name, the connection or the certificate failed.
+fn chain(err: &dyn std::error::Error) -> String {
+    let mut text = err.to_string();
+    let mut cause = err.source();
+    while let Some(inner) = cause {
+        text.push_str(": ");
+        text.push_str(&inner.to_string());
+        cause = inner.source();
+    }
+    text
 }
 
 async fn create_account(
@@ -714,6 +727,25 @@ impl BackgroundService for Acme {
 
 #[cfg(test)]
 mod test {
+    #[derive(Debug, Error)]
+    #[error("{0}")]
+    struct Layer(&'static str, #[source] Option<Box<Layer>>);
+
+    #[test]
+    fn an_error_is_logged_with_every_cause() {
+        let err = Layer(
+            "client error (Connect)",
+            Some(Box::new(Layer(
+                "tcp connect error",
+                Some(Box::new(Layer("Connection refused (os error 111)", None))),
+            ))),
+        );
+        assert_eq!(
+            chain(&err),
+            "client error (Connect): tcp connect error: Connection refused (os error 111)"
+        );
+    }
+
     use super::*;
 
     fn cert(id: Option<&str>) -> CertInfo {
