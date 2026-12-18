@@ -1,0 +1,1331 @@
+#:schema https://raw.githubusercontent.com/podoes/prova/v0.1.0/prova.schema.json
+[project]
+name = "podgate"
+code = ["src/**", "crates/*/src/**"]
+unmapped = ["src/main.rs", "src/lib.rs", "src/error.rs", "src/fuzzing.rs"]
+
+[files]
+bin = "target/e2e-bin"
+lab = "e2e/lab"
+scenarios = "e2e/scenarios"
+tests = "tests"
+provider-tests = "crates/podgate-provider/tests"
+federation-tests = "crates/podgate-federation/tests"
+
+[lab.local]
+provider = "local"
+
+[lab.vm.provider.nixos]
+nodes = "e2e/lab/vm.nix"
+nix_args = { bins = "target/e2e-bin" }
+packages = ["curl"]
+
+[lab.vm.provider.nixos.nixpkgs]
+url = "https://github.com/NixOS/nixpkgs/archive/5d2b81a7a3be3e2f832879028e4d60abbf58e9a0.tar.gz"
+sha256 = "1szspd29nva1v6w5d1lknljaqf99m9sldgc4p8fv7rdmihcchsfw"
+
+[[scenario]]
+id = "route.http"
+lab = "vm"
+run = ["sh", "scenarios/route-http.sh"]
+
+[[scenario]]
+id = "tls.acme.pebble"
+lab = "vm"
+run = ["sh", "scenarios/tls-acme-pebble.sh"]
+timeout_secs = 600
+
+# The integration tests already run in scripts/check.sh. The sets only name them for the feature map. A file that is a mod of integration.rs runs by its module path; the rest have a binary of their own.
+
+[[scenario_set]]
+prefix = "test."
+lab = "local"
+discover = ["sh", "-c", "ls tests/*.rs | sed 's|.*/||; s|\\.rs$||' | grep -vx integration"]
+run = ["sh", "-c", "cd \"$PROVA_REPO\" && if grep -q '^mod {name};' tests/integration.rs; then cargo test --locked --all-features --test integration -- {name}::; else cargo test --locked --all-features --test {name}; fi"]
+
+[[scenario_set]]
+prefix = "provider-test."
+lab = "local"
+discover = ["sh", "-c", "ls provider-tests/*.rs | sed 's|.*/||; s|\\.rs$||' | grep -vx integration"]
+run = ["sh", "-c", "cd \"$PROVA_REPO\" && if grep -q '^mod {name};' crates/podgate-provider/tests/integration.rs; then cargo test --locked --all-features -p podgate-provider --test integration -- {name}::; else cargo test --locked --all-features -p podgate-provider --test {name}; fi"]
+
+[[scenario_set]]
+prefix = "federation-test."
+lab = "local"
+discover = ["sh", "-c", "ls federation-tests/*.rs | sed 's|.*/||; s|\\.rs$||' | grep -vx integration"]
+run = ["sh", "-c", "cd \"$PROVA_REPO\" && if grep -q '^mod {name};' crates/podgate-federation/tests/integration.rs; then cargo test --locked --all-features -p podgate-federation --test integration -- {name}::; else cargo test --locked --all-features -p podgate-federation --test {name}; fi"]
+
+[[feature]]
+id = "access-log"
+title = "Access log"
+doc = "docs/ref/access-log.md"
+paths = [
+	"src/observe/access_log.rs",
+	"src/observe/access_log/policy.rs",
+	"src/observe/access_log/format.rs",
+	"src/observe/access_log/sink.rs",
+	"src/observe/access_log/otlp.rs",
+	"src/observe/access_log/export.rs",
+	"src/observe.rs",
+	"crates/podgate-model/src/observe.rs",
+]
+scenarios = [
+	"test.access_log",
+	"test.otlp_logs",
+]
+
+[[feature]]
+id = "acme-alpn01"
+title = "ACME TLS-ALPN-01"
+doc = "docs/ref/acme-alpn01.md"
+paths = [
+	"src/acme/alpn01.rs",
+	"src/tls/hello.rs",
+	"src/acme/issuer.rs",
+]
+scenarios = ["test.acme_alpn"]
+
+[[feature]]
+id = "acme-dns01"
+title = "ACME DNS-01 and wildcard certificates"
+doc = "docs/ref/acme-dns01.md"
+paths = [
+	"src/acme/dns01.rs",
+	"src/acme/issuer.rs",
+	"src/acme/plan.rs",
+]
+scenarios = ["test.acme_dns01"]
+
+[[feature]]
+id = "admin-tools"
+title = "Admin API tools for snapshot builders"
+doc = "docs/ref/admin-tools.md"
+paths = [
+	"src/admin/schema.rs",
+	"src/admin/validate.rs",
+	"src/admin/writer.rs",
+	"src/admin/read.rs",
+]
+scenarios = ["test.admin_tools"]
+
+[[feature]]
+id = "backend-limiter"
+title = "Backend limiter settings"
+doc = "docs/ref/backend-limiter.md"
+paths = [
+	"src/fairq.rs",
+	"src/fairq/settings.rs",
+]
+scenarios = ["test.fairq"]
+
+[[feature]]
+id = "catalog"
+title = "API catalog and lifecycle"
+doc = "docs/ref/catalog.md"
+paths = [
+	"src/catalog.rs",
+	"src/catalog/**",
+	"src/middleware/lifecycle.rs",
+	"src/admin/catalog.rs",
+]
+scenarios = [
+	"test.api_lifecycle",
+	"test.catalog",
+]
+
+[[feature]]
+id = "client-ip"
+title = "Client IP and forwarded headers"
+doc = "docs/ref/client-ip.md"
+paths = [
+	"src/client_ip.rs",
+	"src/router/matcher/client_ip.rs",
+]
+scenarios = ["test.client_ip"]
+
+[[feature]]
+id = "crypto"
+title = "Crypto provider, post-quantum key exchange and the FIPS build"
+doc = "docs/ref/crypto.md"
+paths = ["src/crypto.rs"]
+scenarios = [
+	"test.h3",
+	"test.pq_tls",
+]
+
+[[feature]]
+id = "dashboard"
+title = "Dashboard"
+doc = "docs/ref/dashboard.md"
+paths = [
+	"src/dashboard.rs",
+	"dashboard/**",
+]
+scenarios = ["test.dashboard"]
+
+[[feature]]
+id = "dns-resolver"
+title = "Servers named by DNS"
+doc = "docs/ref/dns-resolver.md"
+paths = ["src/service/resolve.rs"]
+scenarios = ["test.dns_resolve"]
+
+[[feature]]
+id = "dns-srv"
+title = "SRV upstreams"
+doc = "docs/ref/dns-srv.md"
+paths = ["src/service/resolve/srv.rs"]
+scenarios = ["test.dns_srv"]
+
+[[feature]]
+id = "entry-points"
+title = "Entry points"
+doc = "docs/ref/entry-points.md"
+paths = [
+	"src/entry.rs",
+	"src/entry/app.rs",
+	"crates/podgate-model/src/entry_point.rs",
+	"src/config.rs",
+]
+scenarios = ["test.entry_points"]
+
+[[feature]]
+id = "entry-policy"
+title = "Entry point policy"
+doc = "docs/ref/entry-policy.md"
+paths = ["src/entry/policy.rs"]
+scenarios = ["test.entry_policy"]
+
+[[feature]]
+id = "federation"
+title = "Multi-cluster federation"
+doc = "docs/ref/federation.md"
+paths = ["crates/podgate-federation/src/**"]
+scenarios = [
+	"test.admin_read_socket",
+	"federation-test.cli",
+	"federation-test.config",
+	"federation-test.e2e",
+	"federation-test.export",
+	"federation-test.hub",
+]
+
+[[feature]]
+id = "forwarded-headers"
+title = "Forwarded headers to upstreams"
+doc = "docs/ref/forwarded-headers.md"
+paths = ["src/forwarded.rs"]
+scenarios = [
+	"test.forwarded_alloc",
+	"test.forwarded_headers",
+]
+
+[[feature]]
+id = "http3"
+title = "HTTP/3 and QUIC"
+doc = "docs/ref/http3.md"
+paths = [
+	"src/h3.rs",
+	"src/h3/**",
+]
+scenarios = ["test.h3"]
+
+[[feature]]
+id = "inflight-cluster"
+title = "Cluster-wide in_flight_req with leases"
+doc = "docs/ref/inflight-cluster.md"
+paths = [
+	"src/middleware/in_flight_req/cluster.rs",
+	"src/ratelimit_store.rs",
+]
+scenarios = ["test.inflight_cluster"]
+
+[[feature]]
+id = "internal-ca"
+title = "Internal CA"
+doc = "docs/ref/internal-ca.md"
+paths = ["crates/podgate-provider/src/ca/**"]
+scenarios = [
+	"provider-test.internal_ca",
+	"provider-test.internal_ca_logs",
+]
+
+[[feature]]
+id = "l4-health"
+title = "TCP health checks"
+doc = "docs/ref/l4-health.md"
+paths = ["src/l4/health.rs"]
+scenarios = ["test.l4_health"]
+
+[[feature]]
+id = "l4-middleware"
+title = "TCP middlewares and what a TCP service does towards its servers"
+doc = "docs/ref/l4-middleware.md"
+paths = [
+	"src/l4/middleware.rs",
+	"src/l4/upstream.rs",
+]
+scenarios = ["test.l4_middleware"]
+
+[[feature]]
+id = "l4-tcp"
+title = "TCP routers and services"
+doc = "docs/ref/l4-tcp.md"
+paths = [
+	"src/l4/tcp/**",
+	"src/l4.rs",
+	"src/l4/tcp.rs",
+	"crates/podgate-model/src/l4.rs",
+]
+scenarios = [
+	"test.l4_shared_port",
+	"test.l4_tcp",
+]
+
+[[feature]]
+id = "l4-tls"
+title = "TLS on TCP routers"
+doc = "docs/ref/l4-tls.md"
+paths = [
+	"src/l4/tls.rs",
+	"src/l4/tcp/app.rs",
+]
+scenarios = ["test.l4_tls"]
+
+[[feature]]
+id = "l4-udp"
+title = "UDP routers and services"
+doc = "docs/ref/l4-udp.md"
+paths = [
+	"src/l4/udp/**",
+	"src/l4/udp.rs",
+]
+scenarios = ["test.l4_udp"]
+
+[[feature]]
+id = "lb-algorithms"
+title = "Load balancing algorithms and server state"
+doc = "docs/ref/lb-algorithms.md"
+paths = [
+	"src/service/lb.rs",
+	"src/service/lb/**",
+	"src/service/state.rs",
+	"src/service/loadbalancer.rs",
+]
+scenarios = [
+	"test.lb_algorithms",
+	"test.lb_alloc",
+]
+
+[[feature]]
+id = "lb-hash"
+title = "Hash balancers: ip_hash, uri_hash, header_hash, hrw"
+doc = "docs/ref/lb-hash.md"
+paths = [
+	"src/service/lb/header_hash.rs",
+	"src/service/lb/hrw.rs",
+	"src/service/lb/ip_hash.rs",
+	"src/service/lb/uri_hash.rs",
+	"src/service/lb/ring.rs",
+]
+scenarios = [
+	"test.lb_alloc",
+	"test.lb_hash",
+]
+
+[[feature]]
+id = "match-cel"
+title = "CEL expression matcher"
+doc = "docs/ref/match-cel.md"
+paths = [
+	"src/router/matcher/cel.rs",
+	"src/router/matcher/cel/parse.rs",
+	"src/router/matcher/cel/env.rs",
+	"src/router/matcher/cel/cost.rs",
+	"src/router/matcher/cel/value.rs",
+]
+scenarios = ["test.match_cel"]
+
+[[feature]]
+id = "match-request"
+title = "Header and query matchers"
+doc = "docs/ref/match-request.md"
+paths = [
+	"src/router/matcher/header.rs",
+	"src/router/matcher/header_regexp.rs",
+	"src/router/matcher/query.rs",
+	"src/router/matcher/query_regexp.rs",
+]
+scenarios = ["test.match_request"]
+
+[[feature]]
+id = "mcp-audit"
+title = "MCP audit log and replay"
+doc = "docs/ref/mcp-audit.md"
+paths = [
+	"src/mcp_audit.rs",
+	"src/admin/mcp_audit.rs",
+	"src/middleware/mcp.rs",
+]
+scenarios = ["test.mcp_audit"]
+
+[[feature]]
+id = "metrics"
+title = "Prometheus metrics"
+doc = "docs/ref/metrics.md"
+paths = [
+	"src/observe/metrics.rs",
+	"src/observe/metrics/**",
+	"src/admin/metrics.rs",
+]
+scenarios = [
+	"test.dashboards",
+	"test.metrics",
+	"test.metrics_alloc",
+	"test.otlp_metrics",
+]
+
+[[feature]]
+id = "mw-ai-gateway"
+title = "Middleware ai_gateway"
+doc = "docs/ref/mw-ai-gateway.md"
+paths = [
+	"src/middleware/ai_gateway.rs",
+	"src/middleware/ai_gateway/credentials.rs",
+	"src/middleware/ai_json.rs",
+]
+scenarios = ["test.mw_ai_gateway"]
+
+[[feature]]
+id = "mw-ai-token-limit"
+title = "The ai_token_limit middleware"
+doc = "docs/ref/mw-ai-token-limit.md"
+paths = [
+	"src/middleware/ai_token_limit.rs",
+	"src/middleware/ai_token_limit/**",
+]
+scenarios = ["test.mw_ai_token_limit"]
+
+[[feature]]
+id = "mw-api-key"
+title = "Middleware api_key"
+doc = "docs/ref/mw-api-key.md"
+paths = [
+	"src/middleware/api_key.rs",
+	"src/middleware/challenge.rs",
+]
+scenarios = ["test.mw_api_key"]
+
+[[feature]]
+id = "mw-basic-auth"
+title = "Middleware basic_auth"
+doc = "docs/ref/mw-basic-auth.md"
+paths = ["src/middleware/basic_auth.rs"]
+scenarios = ["test.mw_basic_auth"]
+
+[[feature]]
+id = "mw-buffering"
+title = "Middleware buffering"
+doc = "docs/ref/mw-buffering.md"
+paths = ["src/middleware/buffering.rs"]
+scenarios = [
+	"test.grpc",
+	"test.mw_buffering",
+]
+
+[[feature]]
+id = "mw-cache"
+title = "Middleware cache"
+doc = "docs/ref/mw-cache.md"
+paths = [
+	"src/middleware/cache.rs",
+	"src/cache.rs",
+	"src/cache/**",
+	"src/admin/cache.rs",
+]
+scenarios = ["test.mw_cache"]
+
+[[feature]]
+id = "mw-circuit-breaker"
+title = "Middleware circuit_breaker"
+doc = "docs/ref/mw-circuit-breaker.md"
+paths = ["src/middleware/circuit_breaker.rs"]
+scenarios = [
+	"test.mw_circuit_breaker",
+	"test.mw_circuit_breaker_alloc",
+]
+
+[[feature]]
+id = "mw-client-cert"
+title = "Middleware pass_tls_client_cert"
+doc = "docs/ref/mw-client-cert.md"
+paths = ["src/middleware/pass_tls_client_cert.rs"]
+scenarios = ["test.mw_client_cert"]
+
+[[feature]]
+id = "mw-compress"
+title = "Middleware compress"
+doc = "docs/ref/mw-compress.md"
+paths = [
+	"src/middleware/compress.rs",
+	"src/compress.rs",
+	"src/compress/**",
+]
+scenarios = [
+	"test.compress_alloc",
+	"test.mw_compress",
+]
+
+[[feature]]
+id = "mw-content-guard"
+title = "Middleware content_guard"
+doc = "docs/ref/mw-content-guard.md"
+paths = [
+	"src/middleware/content_guard.rs",
+	"src/middleware/guard.rs",
+	"src/middleware/content_guard/**",
+]
+scenarios = ["test.mw_content_guard"]
+
+[[feature]]
+id = "mw-digest-auth"
+title = "Middleware digest_auth"
+doc = "docs/ref/mw-digest-auth.md"
+paths = ["src/middleware/digest_auth.rs"]
+scenarios = ["test.mw_digest_auth"]
+
+[[feature]]
+id = "mw-errors"
+title = "Middlewares errors and respond"
+doc = "docs/ref/mw-errors.md"
+paths = [
+	"src/middleware/errors.rs",
+	"src/middleware/errors/fetch.rs",
+	"src/middleware/respond.rs",
+]
+scenarios = ["test.mw_errors"]
+
+[[feature]]
+id = "mw-forward-auth"
+title = "Middleware forward_auth"
+doc = "docs/ref/mw-forward-auth.md"
+paths = [
+	"src/middleware/forward_auth.rs",
+	"src/middleware/forward_auth/client.rs",
+]
+scenarios = ["test.mw_forward_auth"]
+
+[[feature]]
+id = "mw-grpc-web"
+title = "Middleware grpc_web"
+doc = "docs/ref/mw-grpc-web.md"
+paths = [
+	"src/middleware/grpc_web.rs",
+	"src/middleware/grpc_web/codec.rs",
+]
+scenarios = ["test.mw_grpc_web"]
+
+[[feature]]
+id = "mw-headers"
+title = "Middlewares headers and content_type"
+doc = "docs/ref/mw-headers.md"
+paths = [
+	"src/middleware/headers.rs",
+	"src/middleware/content_type.rs",
+]
+scenarios = ["test.mw_headers"]
+
+[[feature]]
+id = "mw-http-wasm"
+title = "Middleware http_wasm"
+doc = "docs/ref/mw-http-wasm.md"
+paths = [
+	"src/middleware/http_wasm.rs",
+	"src/middleware/http_wasm/plugins.rs",
+	"src/wasm/http_handler.rs",
+]
+scenarios = ["test.mw_http_wasm"]
+
+[[feature]]
+id = "mw-ip-allow-list"
+title = "Middleware ip_allow_list"
+doc = "docs/ref/mw-ip-allow-list.md"
+paths = [
+	"src/middleware/ip_allow_list.rs",
+	"src/client_ip/set.rs",
+]
+scenarios = ["test.mw_ip_allow_list"]
+
+[[feature]]
+id = "mw-jwt"
+title = "Middleware jwt_auth"
+doc = "docs/ref/mw-jwt.md"
+paths = [
+	"src/middleware/jwt_auth.rs",
+	"src/middleware/jwt_auth/**",
+]
+scenarios = ["test.mw_jwt"]
+
+[[feature]]
+id = "mw-ldap-auth"
+title = "Middleware ldap_auth"
+doc = "docs/ref/mw-ldap-auth.md"
+paths = [
+	"src/middleware/ldap_auth.rs",
+	"src/middleware/ldap_auth/ber.rs",
+	"src/middleware/idp.rs",
+	"src/middleware/secret.rs",
+	"src/middleware/challenge.rs",
+]
+scenarios = ["test.mw_ldap_auth"]
+
+[[feature]]
+id = "mw-limits"
+title = "Middlewares rate_limit and in_flight_req"
+doc = "docs/ref/mw-limits.md"
+paths = [
+	"src/middleware/rate_limit.rs",
+	"src/middleware/in_flight_req.rs",
+	"src/middleware/limits.rs",
+	"src/inflight.rs",
+]
+scenarios = [
+	"test.inflight_alloc",
+	"test.mw_limits",
+]
+
+[[feature]]
+id = "mw-llm-guard"
+title = "Middleware llm_guard"
+doc = "docs/ref/mw-llm-guard.md"
+paths = [
+	"src/middleware/llm_guard.rs",
+	"src/middleware/guard.rs",
+]
+scenarios = ["test.mw_llm_guard"]
+
+[[feature]]
+id = "mw-mcp-gateway"
+title = "Middleware mcp_gateway"
+doc = "docs/ref/mw-mcp-gateway.md"
+paths = [
+	"src/middleware/mcp.rs",
+	"src/middleware/mcp/**",
+]
+scenarios = [
+	"test.mcp_gateway",
+	"test.mcp_tool_access",
+]
+
+[[feature]]
+id = "mw-oauth2-client-credentials"
+title = "Middleware oauth2_client_credentials"
+doc = "docs/ref/mw-oauth2-client-credentials.md"
+paths = [
+	"src/middleware/oauth2_client_credentials.rs",
+	"src/middleware/idp.rs",
+	"src/middleware/secret.rs",
+	"src/middleware/challenge.rs",
+]
+scenarios = ["test.mw_oauth2_client_credentials"]
+
+[[feature]]
+id = "mw-oauth2-introspection"
+title = "Middleware oauth2_introspection"
+doc = "docs/ref/mw-oauth2-introspection.md"
+paths = [
+	"src/middleware/oauth2_introspection.rs",
+	"src/middleware/idp.rs",
+	"src/middleware/secret.rs",
+	"src/middleware/challenge.rs",
+]
+scenarios = ["test.mw_oauth2_introspection"]
+
+[[feature]]
+id = "mw-oidc"
+title = "Middleware oidc"
+doc = "docs/ref/mw-oidc.md"
+paths = [
+	"src/middleware/oidc.rs",
+	"src/middleware/oidc/flow.rs",
+	"src/middleware/oidc/session.rs",
+	"src/middleware/oidc/discovery.rs",
+]
+scenarios = ["test.mw_oidc"]
+
+[[feature]]
+id = "mw-opa"
+title = "Middleware opa"
+doc = "docs/ref/mw-opa.md"
+paths = [
+	"src/middleware/opa.rs",
+	"src/middleware/opa/verdict.rs",
+]
+scenarios = ["test.mw_opa"]
+
+[[feature]]
+id = "mw-openapi"
+title = "Middleware openapi"
+doc = "docs/ref/mw-openapi.md"
+paths = [
+	"src/middleware/openapi.rs",
+	"src/middleware/openapi/**",
+]
+scenarios = ["test.mw_openapi"]
+
+[[feature]]
+id = "mw-plugin"
+title = "Out-of-process plugins: the plugin middleware"
+doc = "docs/ref/mw-plugin.md"
+paths = [
+	"src/middleware/plugin.rs",
+	"src/middleware/plugin/**",
+	"proto/podgate_plugin.proto",
+]
+scenarios = [
+	"test.mw_plugin",
+	"test.mw_plugin_yaegi",
+]
+
+[[feature]]
+id = "mw-quota"
+title = "The quota middleware"
+doc = "docs/ref/mw-quota.md"
+paths = [
+	"src/middleware/quota.rs",
+	"src/ratelimit_store/quota.rs",
+	"src/middleware/quota/**",
+]
+scenarios = ["test.quota"]
+
+[[feature]]
+id = "mw-redirect"
+title = "Redirect middlewares"
+doc = "docs/ref/mw-redirect.md"
+paths = [
+	"src/middleware/redirect.rs",
+	"src/middleware/redirect_regex.rs",
+	"src/middleware/redirect_scheme.rs",
+]
+scenarios = ["test.mw_redirect"]
+
+[[feature]]
+id = "mw-retry"
+title = "Middleware retry"
+doc = "docs/ref/mw-retry.md"
+paths = ["src/middleware/retry.rs"]
+scenarios = ["test.mw_retry"]
+
+[[feature]]
+id = "mw-rewrite"
+title = "Path rewrite middlewares"
+doc = "docs/ref/mw-rewrite.md"
+paths = [
+	"src/middleware/add_prefix.rs",
+	"src/middleware/strip_prefix.rs",
+	"src/middleware/strip_prefix_regex.rs",
+	"src/middleware/replace_path.rs",
+	"src/middleware/replace_path_regex.rs",
+	"src/middleware/path_rewrite.rs",
+]
+scenarios = ["test.mw_rewrite"]
+
+[[feature]]
+id = "mw-waf"
+title = "Middleware waf"
+doc = "docs/ref/mw-waf.md"
+paths = [
+	"src/middleware/waf.rs",
+	"src/middleware/waf/rulesets.rs",
+	"src/middleware/blocking_pool.rs",
+]
+scenarios = ["test.mw_waf"]
+
+[[feature]]
+id = "ocsp"
+title = "OCSP stapling"
+doc = "docs/ref/ocsp.md"
+paths = [
+	"src/tls/ocsp.rs",
+	"src/tls/ocsp/**",
+]
+scenarios = ["test.ocsp"]
+
+[[feature]]
+id = "overview"
+title = "Read-only overview API"
+doc = "docs/ref/overview.md"
+paths = [
+	"src/overview.rs",
+	"src/admin/overview.rs",
+]
+scenarios = ["test.overview"]
+
+[[feature]]
+id = "pingora-patches"
+title = "Upstream issues for cloudflare/pingora"
+doc = "docs/ref/pingora-patches.md"
+paths = ["src/proxy/hold.rs"]
+scenarios = ["test.mw_llm_guard"]
+
+[[feature]]
+id = "plugin-yaegi"
+title = "Traefik Go plugins: the Yaegi host"
+doc = "docs/ref/plugin-yaegi.md"
+paths = [
+	"plugins/yaegi-host/**",
+	"proto/podgate_plugin.proto",
+]
+scenarios = ["test.mw_plugin_yaegi"]
+
+[[feature]]
+id = "portal"
+title = "Developer portal"
+doc = "docs/ref/portal.md"
+paths = [
+	"src/middleware/portal.rs",
+	"src/middleware/portal/**",
+	"portal/**",
+]
+scenarios = [
+	"test.mw_oidc",
+	"test.portal",
+]
+
+[[feature]]
+id = "provider-acme-dns"
+title = "DNS-01 solvers of the provider"
+doc = "docs/ref/provider-acme-dns.md"
+paths = ["crates/podgate-provider/src/acme/dns/**"]
+scenarios = [
+	"provider-test.acme_dns",
+	"provider-test.acme_dns_logs",
+]
+
+[[feature]]
+id = "provider-acme"
+title = "podgate-provider ACME broker"
+doc = "docs/ref/provider-acme.md"
+paths = ["crates/podgate-provider/src/acme/**"]
+scenarios = [
+	"tls.acme.pebble",
+	"provider-test.acme_broker",
+	"provider-test.acme_logs",
+]
+
+[[feature]]
+id = "provider-consul"
+title = "The Consul source"
+doc = "docs/ref/provider-consul.md"
+paths = ["crates/podgate-provider/src/consul/**"]
+scenarios = [
+	"provider-test.consul",
+	"provider-test.consul_logs",
+]
+
+[[feature]]
+id = "provider-crd"
+title = "The podgate custom resources"
+doc = "docs/ref/provider-crd.md"
+paths = ["crates/podgate-provider/src/kubernetes/crd/**"]
+scenarios = ["provider-test.kubernetes_crd"]
+
+[[feature]]
+id = "provider-docker"
+title = "The Docker and Podman source"
+doc = "docs/ref/provider-docker.md"
+paths = ["crates/podgate-provider/src/docker/**"]
+scenarios = ["provider-test.docker"]
+
+[[feature]]
+id = "provider-ecs"
+title = "The Amazon ECS source"
+doc = "docs/ref/provider-ecs.md"
+paths = ["crates/podgate-provider/src/ecs/**"]
+scenarios = [
+	"provider-test.ecs",
+	"provider-test.ecs_logs",
+]
+
+[[feature]]
+id = "provider-etcd"
+title = "The etcd source"
+doc = "docs/ref/provider-etcd.md"
+paths = ["crates/podgate-provider/src/etcd/**"]
+scenarios = [
+	"provider-test.etcd",
+	"provider-test.etcd_logs",
+]
+
+[[feature]]
+id = "provider-file"
+title = "The file source"
+doc = "docs/ref/provider-file.md"
+paths = ["crates/podgate-provider/src/file.rs"]
+scenarios = [
+	"route.http",
+	"provider-test.file_source",
+]
+
+[[feature]]
+id = "provider-gateway-l4"
+title = "Gateway API L4 routes"
+doc = "docs/ref/provider-gateway-l4.md"
+paths = [
+	"crates/podgate-provider/src/kubernetes/gateway/l4.rs",
+	"crates/podgate-provider/src/kubernetes/gateway/tlsroute.rs",
+	"crates/podgate-provider/src/kubernetes/gateway/tcproute.rs",
+	"crates/podgate-provider/src/kubernetes/gateway/udproute.rs",
+]
+scenarios = ["provider-test.kubernetes_l4_routes"]
+
+[[feature]]
+id = "provider-gateway-status"
+title = "Gateway API status and leader election"
+doc = "docs/ref/provider-gateway-status.md"
+paths = [
+	"crates/podgate-provider/src/kubernetes/gateway/status.rs",
+	"crates/podgate-provider/src/kubernetes/gateway/writer.rs",
+]
+scenarios = ["provider-test.kubernetes_status"]
+
+[[feature]]
+id = "provider-gateway"
+title = "The Gateway API source"
+doc = "docs/ref/provider-gateway.md"
+paths = ["crates/podgate-provider/src/kubernetes/gateway/**"]
+scenarios = ["provider-test.kubernetes_gateway"]
+
+[[feature]]
+id = "provider-http"
+title = "The HTTP source"
+doc = "docs/ref/provider-http.md"
+paths = ["crates/podgate-provider/src/http.rs"]
+scenarios = [
+	"provider-test.http_source",
+	"provider-test.http_logs",
+]
+
+[[feature]]
+id = "provider-kubernetes"
+title = "The Kubernetes source"
+doc = "docs/ref/provider-kubernetes.md"
+paths = ["crates/podgate-provider/src/kubernetes/**"]
+scenarios = ["provider-test.kubernetes_ingress"]
+
+[[feature]]
+id = "provider-kv"
+title = "The key-value layer"
+doc = "docs/ref/provider-kv.md"
+paths = ["crates/podgate-provider/src/kv.rs"]
+scenarios = ["provider-test.kv_layouts"]
+
+[[feature]]
+id = "provider-nomad"
+title = "The Nomad source"
+doc = "docs/ref/provider-nomad.md"
+paths = ["crates/podgate-provider/src/nomad/**"]
+scenarios = [
+	"provider-test.nomad",
+	"provider-test.nomad_logs",
+]
+
+[[feature]]
+id = "provider-redis"
+title = "The Redis source"
+doc = "docs/ref/provider-redis.md"
+paths = ["crates/podgate-provider/src/redis/**"]
+scenarios = [
+	"provider-test.redis_source",
+	"provider-test.redis_logs",
+]
+
+[[feature]]
+id = "provider-secrets"
+title = "Secret references"
+doc = "docs/ref/provider-secrets.md"
+paths = ["crates/podgate-provider/src/secrets.rs"]
+scenarios = [
+	"provider-test.secrets",
+	"provider-test.secrets_logs",
+]
+
+[[feature]]
+id = "provider-swarm"
+title = "The Docker Swarm source"
+doc = "docs/ref/provider-swarm.md"
+paths = ["crates/podgate-provider/src/swarm/**"]
+scenarios = ["provider-test.swarm"]
+
+[[feature]]
+id = "provider-traefik-file"
+title = "Traefik dynamic configuration files"
+doc = "docs/ref/provider-traefik-file.md"
+paths = ["crates/podgate-provider/src/traefik_file/**"]
+scenarios = ["provider-test.traefik_file"]
+
+[[feature]]
+id = "provider-traefik"
+title = "Traefik rules and labels"
+doc = "docs/ref/provider-traefik.md"
+paths = [
+	"crates/podgate-rule/**",
+	"crates/podgate-provider/src/traefik/**",
+]
+scenarios = ["provider-test.traefik_rules"]
+
+[[feature]]
+id = "provider"
+title = "podgate-provider"
+doc = "docs/ref/provider.md"
+paths = ["crates/podgate-provider/src/**"]
+scenarios = ["provider-test.core"]
+
+[[feature]]
+id = "proxy-protocol"
+title = "PROXY protocol"
+doc = "docs/ref/proxy-protocol.md"
+paths = [
+	"src/entry/proxy_protocol.rs",
+	"src/entry/proxy_protocol/**",
+]
+scenarios = ["test.proxy_protocol"]
+
+[[feature]]
+id = "ratelimit-cluster"
+title = "Cluster-wide rate_limit with a shared store"
+doc = "docs/ref/ratelimit-cluster.md"
+paths = [
+	"src/middleware/rate_limit/cluster.rs",
+	"src/ratelimit_store.rs",
+	"src/ratelimit_store/**",
+]
+scenarios = ["test.ratelimit_cluster"]
+
+[[feature]]
+id = "router-rule"
+title = "Router rule strings"
+doc = "docs/ref/router-rule.md"
+paths = [
+	"src/router/rule.rs",
+	"crates/podgate-rule/src/**",
+	"src/router.rs",
+	"src/router/**",
+]
+scenarios = ["test.router_rule"]
+
+[[feature]]
+id = "spiffe"
+title = "SPIFFE workload identity"
+doc = "docs/ref/spiffe.md"
+paths = [
+	"src/spiffe.rs",
+	"src/spiffe/**",
+]
+scenarios = ["test.spiffe"]
+
+[[feature]]
+id = "svc-fastcgi"
+title = "The fastcgi service"
+doc = "docs/ref/svc-fastcgi.md"
+paths = [
+	"src/service/fastcgi.rs",
+	"src/service/fastcgi/**",
+]
+scenarios = ["test.svc_fastcgi"]
+
+[[feature]]
+id = "svc-health"
+title = "Active health checks"
+doc = "docs/ref/svc-health.md"
+paths = [
+	"src/service/health.rs",
+	"src/admin/health.rs",
+]
+scenarios = ["test.svc_health"]
+
+[[feature]]
+id = "svc-mirroring"
+title = "The mirroring service"
+doc = "docs/ref/svc-mirroring.md"
+paths = [
+	"src/service/mirroring.rs",
+	"src/service/mirroring/**",
+]
+scenarios = ["test.svc_mirroring"]
+
+[[feature]]
+id = "svc-outlier"
+title = "Passive outlier ejection"
+doc = "docs/ref/svc-outlier.md"
+paths = ["src/service/outlier.rs"]
+scenarios = ["test.svc_outlier"]
+
+[[feature]]
+id = "svc-static-browse"
+title = "Directory listings for static roots"
+doc = "docs/ref/svc-static-browse.md"
+paths = ["src/service/static_files/browse.rs"]
+scenarios = ["test.svc_static_browse"]
+
+[[feature]]
+id = "svc-static"
+title = "The static service"
+doc = "docs/ref/svc-static.md"
+paths = [
+	"src/service/static_files.rs",
+	"src/service/static_files/**",
+]
+scenarios = [
+	"test.svc_static",
+	"test.svc_static_browse",
+]
+
+[[feature]]
+id = "svc-sticky"
+title = "Sticky cookie"
+doc = "docs/ref/svc-sticky.md"
+paths = ["src/service/sticky.rs"]
+scenarios = ["test.svc_sticky"]
+
+[[feature]]
+id = "svc-weighted-failover"
+title = "The weighted and failover services"
+doc = "docs/ref/svc-weighted-failover.md"
+paths = [
+	"src/service/failover.rs",
+	"src/service/weighted.rs",
+	"src/service/graph.rs",
+]
+scenarios = ["test.svc_weighted_failover"]
+
+[[feature]]
+id = "tls-options"
+title = "TLS options and the default certificate"
+doc = "docs/ref/tls-options.md"
+paths = [
+	"src/tls.rs",
+	"src/tls/options.rs",
+	"src/tls/hello.rs",
+	"src/clientauth.rs",
+]
+scenarios = [
+	"test.mtls",
+	"test.tls_internal",
+	"test.tls_options",
+]
+
+[[feature]]
+id = "tracing-grpc"
+title = "Tracing over OTLP/gRPC"
+doc = "docs/ref/tracing-grpc.md"
+paths = [
+	"src/observe/otlp/grpc.rs",
+	"src/observe/otlp/collector.rs",
+	"src/observe/otlp/transport.rs",
+	"src/observe/otlp/batch.rs",
+	"src/observe/tracing/export.rs",
+	"src/observe/tracing/otlp.rs",
+	"src/observe/otlp/common.rs",
+	"src/observe/otlp.rs",
+]
+scenarios = ["test.tracing_grpc"]
+
+[[feature]]
+id = "tracing"
+title = "Tracing"
+doc = "docs/ref/tracing.md"
+paths = [
+	"src/observe/tracing.rs",
+	"src/observe/tracing/context.rs",
+	"src/observe/tracing/policy.rs",
+	"src/observe/tracing/tracer.rs",
+	"src/observe/tracing/export.rs",
+	"src/observe/tracing/otlp.rs",
+	"src/observe/tracing/span.rs",
+]
+scenarios = [
+	"test.tracing",
+	"test.tracing_grpc",
+]
+
+[[feature]]
+id = "transport-extras"
+title = "Transport extras: PROXY protocol and tunnel limits"
+doc = "docs/ref/transport-extras.md"
+paths = ["src/service/transport/extras.rs"]
+scenarios = ["test.transport_extras"]
+
+[[feature]]
+id = "transports"
+title = "Upstream transports (TLS, HTTP/2, timeouts)"
+doc = "docs/ref/transports.md"
+paths = ["src/service/transport.rs"]
+scenarios = [
+	"test.transport_h2",
+	"test.transport_tls",
+]
+
+[[feature]]
+id = "upstream-policy"
+title = "Upstream address policy"
+doc = "docs/ref/upstream-policy.md"
+paths = ["src/service/upstream_policy.rs"]
+scenarios = ["test.upstream_policy"]
+
+[[feature]]
+id = "websocket"
+title = "WebSockets"
+doc = "docs/ref/websocket.md"
+paths = ["src/proxy.rs"]
+scenarios = [
+	"test.mw_limits",
+	"test.transport_h2",
+	"test.ws",
+]
+
+[[feature]]
+id = "spec-0003"
+title = "Fail-closed snapshot compiler"
+doc = "README.md"
+paths = [
+	"src/conflict.rs",
+	"src/table.rs",
+	"src/compile.rs",
+	"src/admin/snapshot.rs",
+	"src/admin.rs",
+	"crates/podgate-model/src/lib.rs",
+	"crates/podgate-model/src/secret.rs",
+]
+scenarios = ["test.conflict"]
+
+[[feature]]
+id = "spec-0004"
+title = "Event feed and drain handshake"
+doc = "README.md"
+paths = [
+	"src/events.rs",
+	"src/admin/events.rs",
+]
+scenarios = ["test.events"]
+
+[[feature]]
+id = "spec-0005"
+title = "Snapshot plan, apply and auto-revert"
+doc = "README.md"
+paths = [
+	"src/plan.rs",
+	"src/revert.rs",
+	"src/admin/plan.rs",
+]
+scenarios = [
+	"test.plan",
+	"test.revert",
+]
+
+[[feature]]
+id = "spec-0006"
+title = "Explain API with route provenance"
+doc = "README.md"
+paths = [
+	"src/explain.rs",
+	"src/admin/explain.rs",
+]
+scenarios = ["test.explain"]
+
+[[feature]]
+id = "spec-0007"
+title = "Enforce SNI matches Host"
+doc = "README.md"
+paths = [
+	"src/sni.rs",
+	"src/host.rs",
+]
+scenarios = ["test.sni"]
+
+[[feature]]
+id = "spec-0008"
+title = "Isolated upstream connection pools"
+doc = "README.md"
+paths = ["src/pool.rs"]
+scenarios = ["test.pool"]
+
+[[feature]]
+id = "spec-0009"
+title = "Per-request and per-tenant memory budgets"
+doc = "README.md"
+paths = ["src/budget.rs"]
+scenarios = ["test.budget"]
+
+[[feature]]
+id = "spec-0011"
+title = "Skew protection"
+doc = "README.md"
+paths = ["src/skew.rs"]
+scenarios = ["test.skew"]
+
+[[feature]]
+id = "spec-0012"
+title = "SLO-driven canary"
+doc = "README.md"
+paths = ["src/canary.rs"]
+scenarios = ["test.canary"]
+
+[[feature]]
+id = "spec-0013"
+title = "Scale-to-zero with wake on request"
+doc = "README.md"
+paths = ["src/wake.rs"]
+scenarios = ["test.wake"]
+
+[[feature]]
+id = "spec-0014"
+title = "HA ACME with ARI and on-demand TLS"
+doc = "README.md"
+paths = [
+	"src/acme.rs",
+	"src/acme/**",
+]
+scenarios = ["test.acme"]
+
+[[feature]]
+id = "spec-0015"
+title = "Record failed requests for replay"
+doc = "README.md"
+paths = [
+	"src/failures.rs",
+	"src/admin/failures.rs",
+]
+scenarios = ["test.failures"]
+
+[[feature]]
+id = "spec-0016"
+title = "WASM extensions with fuel and capability limits"
+doc = "README.md"
+paths = [
+	"src/wasm.rs",
+	"src/wasm/**",
+	"src/middleware/wasm.rs",
+]
+scenarios = [
+	"test.wasm",
+	"test.wasm_budget",
+]
+
+[[feature]]
+id = "pipeline"
+title = "Request pipeline and middleware chain"
+doc = "docs/architecture.md"
+paths = [
+	"src/pipeline.rs",
+	"src/respond.rs",
+	"src/outcomes.rs",
+	"src/route.rs",
+	"src/middleware.rs",
+	"src/middleware/state.rs",
+	"src/service.rs",
+]
+scenarios = [
+	"test.proxy",
+	"test.router",
+]
