@@ -5,21 +5,29 @@
 #![allow(unsafe_code)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use podgate::route::Selected;
 use podgate::{EventFeed, Inflight, RoutingTable};
 use podgate_model::Snapshot;
 
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+// Per thread: the test harness and the runtime allocate on other threads while the loop runs,
+// and those are not the code under test.
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn count() {
+    ALLOCATIONS.with(|n| n.set(n.get() + 1));
+}
 
 struct Counting;
 
 // SAFETY: every method forwards unchanged to `System`, which upholds the `GlobalAlloc`
-// contract; the counter is an atomic and does not allocate.
+// contract; the counter is a const-initialised thread-local `Cell`, which does not allocate.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count();
         // SAFETY: same layout and caller obligations as ours.
         unsafe { System.alloc(layout) }
     }
@@ -30,13 +38,13 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count();
         // SAFETY: same layout and caller obligations as ours.
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count();
         // SAFETY: `ptr` came from `alloc` above with this layout.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -79,14 +87,14 @@ fn inflight_no_alloc() {
     // Warm up: first use may initialise lazily.
     drop(inflight.acquire("a", "r").expect("counted"));
 
-    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let before = ALLOCATIONS.with(Cell::get);
     for _ in 0..1000 {
         let by_name = inflight.acquire("a", "r").expect("counted");
         let by_selection = inflight.admit(&table, &selected).expect("counted");
         drop(by_name);
         drop(by_selection);
     }
-    let after = ALLOCATIONS.load(Ordering::Relaxed);
+    let after = ALLOCATIONS.with(Cell::get);
 
     assert_eq!(after - before, 0, "acquire and drop allocated");
     assert_eq!(inflight.count("a", "r"), 0);

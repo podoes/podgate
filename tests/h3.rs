@@ -805,12 +805,19 @@ async fn h3_over_tenant_budget_refused() {
 
     let mut first = fx.connect("a.test").await;
     assert_eq!(first.get("a.test", "/").await.status, 200);
-    let second = fx.connect("a.test").await;
-    assert_eq!(
-        closed_with(&second.conn).await,
-        Some(H3_EXCESSIVE_LOAD),
-        "the tenant's second connection is closed with H3_EXCESSIVE_LOAD"
-    );
+    // The server closes the connection as soon as it counts it, which can be before the client
+    // has finished its own HTTP/3 setup: the refusal then shows as the connect error.
+    match Client::connect(fx.quic, "a.test", &[&fx.cert]).await {
+        Ok(second) => assert_eq!(
+            closed_with(&second.conn).await,
+            Some(H3_EXCESSIVE_LOAD),
+            "the tenant's second connection is closed with H3_EXCESSIVE_LOAD"
+        ),
+        Err(err) => assert!(
+            err.contains("H3_EXCESSIVE_LOAD"),
+            "the tenant's second connection is refused with H3_EXCESSIVE_LOAD, not: {err}"
+        ),
+    }
     assert_eq!(
         fx.metric("podgate_h3_closed_total{reason=\"over_budget\"}")
             .await,
