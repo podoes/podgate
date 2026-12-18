@@ -17,7 +17,7 @@ jobs:
     name: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31
       - run: nix profile install nixpkgs#devenv
       - run: devenv shell -- bash scripts/check.sh
@@ -26,7 +26,7 @@ jobs:
     name: e2e / map
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: podoes/prova@v0.1.0
@@ -42,7 +42,7 @@ jobs:
     name: e2e / vm
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - run: scripts/e2e-bins.sh
