@@ -25,13 +25,18 @@ jobs:
   e2e-map:
     name: e2e / map
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: podoes/prova@v0.1.0
+      - uses: podoes/prova@v0.1.1
         with:
-          version: v0.1.0
+          version: v0.1.1
       - run: prova check
       - if: github.event_name == 'pull_request'
         run: prova check --changed origin/${{ github.base_ref }}
@@ -46,9 +51,9 @@ jobs:
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - run: scripts/e2e-bins.sh
-      - uses: podoes/prova@v0.1.0
+      - uses: podoes/prova@v0.1.1
         with:
-          version: v0.1.0
+          version: v0.1.1
           kvm: true
       - uses: cachix/install-nix-action@v31
       - run: prova run --lab vm

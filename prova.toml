@@ -1,6 +1,7 @@
-#:schema https://raw.githubusercontent.com/podoes/prova/v0.1.0/prova.schema.json
+#:schema https://raw.githubusercontent.com/podoes/prova/v0.1.1/prova.schema.json
 [project]
 name = "podgate"
+issues = "podoes/podgate"
 code = ["src/**", "crates/*/src/**"]
 unmapped = ["src/main.rs", "src/lib.rs", "src/error.rs", "src/fuzzing.rs"]
 
