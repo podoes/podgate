@@ -25,6 +25,9 @@ jobs:
   e2e-map:
     name: e2e / map
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
