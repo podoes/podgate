@@ -177,6 +177,38 @@ pub fn reselect(
     ))
 }
 
+/// Another server for a request whose attempt on `selected` failed and whose own revision has no
+/// server left that may take it: the weighted pick among the other serving revisions, with the
+/// servers in `tried` excluded, as the pick that a session whose revision has no backend falls
+/// back to. `None` when nothing in the app may take the request. The returned [`Selected`] names
+/// the revision of the new server. Only for requests that no session cookie pinned.
+#[must_use]
+pub fn reselect_elsewhere(
+    table: &RoutingTable,
+    selected: &Selected,
+    request: &RequestHeader,
+    client: Option<IpAddr>,
+    tried: &[SocketAddr],
+) -> Option<(Selected, Lease)> {
+    if selected.pinned {
+        return None;
+    }
+    let cx = PickCx {
+        excluded: tried,
+        ..PickCx::new(request).with_client(client)
+    };
+    let pick = table.app(selected.app)?.pick(selected.router, cx)?;
+    Some((
+        Selected {
+            revision: pick.revision,
+            upstream: pick.upstream,
+            path: pick.path,
+            ..*selected
+        },
+        pick.lease,
+    ))
+}
+
 /// [`matching`] then [`select`]: the whole routing decision for a request with no middleware
 /// chain in between, for tests and tools.
 ///

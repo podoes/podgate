@@ -36,9 +36,11 @@
 //! [`on_upstream_error`] runs in Pingora's `fail_to_connect` and `error_while_proxy` callbacks.
 //! It asks the chain ([`super::run_upstream_error`]), then picks the next server in the
 //! request's revision and service, excluding the servers already tried
-//! ([`crate::route::reselect`], which goes through [`crate::service::PickCx::allows`]), and
-//! checks it against the upstream address policy. Only when all of that holds does it count the
-//! failed attempt (outlier ejection and every stage's [`Kind::attempt_failed`]) and mark the
+//! ([`crate::route::reselect`], which goes through [`crate::service::PickCx::allows`]), or, when
+//! that revision has none and no session pinned the request, in another serving revision
+//! ([`crate::route::reselect_elsewhere`]), and checks it against the upstream address policy.
+//! Only when all of that holds does it count the failed attempt (outlier ejection and every
+//! stage's [`Kind::attempt_failed`]) and mark the
 //! error retryable. [`begin_attempt`] then runs at the top of `upstream_peer`: it waits out the
 //! backoff, returns the failed attempt's backend slot, admits the request to the next server's
 //! backend again and makes that server the route. The tenant's in-flight slot is taken once per
@@ -315,6 +317,11 @@ pub fn on_upstream_error(
     let request = session.req_header();
     let client = ctx.forwarded.known_client();
     let mut pick = route::reselect(&table, &selected, request, client, &ctx.retry.tried);
+    if pick.is_none() {
+        // The revision has no other server: a request no session pinned to it may go to
+        // another serving revision, as it would if this one had no backend at all.
+        pick = route::reselect_elsewhere(&table, &selected, request, client, &ctx.retry.tried);
+    }
     if pick.is_none() && failure == Failure::Connect {
         // One server, or every other one tried or down: nothing was sent, so the same server
         // may be asked again after the backoff.

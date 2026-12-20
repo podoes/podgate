@@ -1011,6 +1011,47 @@ fn with_transport(mut pushed: Value, fields: &Value) -> Value {
     pushed
 }
 
+/// The last server of a revision is the one a container that was just stopped leaves behind:
+/// its address hangs. A request that met it goes to the other serving revision instead of
+/// asking the same address again, so the revision's share costs one dial timeout, not a failure.
+#[tokio::test]
+async fn retry_leaves_a_revision_whose_only_server_hangs() {
+    let podgate = Podgate::start().await;
+    let chain = [retry(&json!({"attempts": 3, "initial_interval_ms": 1}))];
+    let good = Backend::good().await;
+    let (hung, _listener, _held) = blackhole().await;
+    let mut old = revision_on("old", &[hung], 1, "serving");
+    let mut new = revision_on("new", &[good.addr], 1, "serving");
+    for revision in [&mut old, &mut new] {
+        revision["services"][0]["transport"] = json!("t");
+    }
+    let mut declared = with_chain(app("a.test", &["a.test"], &[old, new]), &chain);
+    declared["transports"] =
+        json!([{ "name": "t", "type": "servers_transport", "dial_timeout_secs": 1 }]);
+    push(&podgate, &snapshot(1, &[declared])).await;
+
+    let started = Instant::now();
+    for _ in 0..4 {
+        let answer = get(&podgate).await;
+        assert_eq!((answer.status, answer.body.as_str()), (200, "good"));
+    }
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(900),
+        "a request met the hung server and waited for its dial to time out: {took:?}"
+    );
+    assert!(
+        took < Duration::from_secs(8),
+        "a hung server holds a request for its dial timeout only: {took:?}"
+    );
+    assert_eq!(
+        good.hits(),
+        4,
+        "every request was answered by the live revision"
+    );
+    assert!(retries(&podgate).await >= 1);
+}
+
 #[tokio::test]
 async fn retry_dial_timeout_retried_read_timeout_not() {
     let podgate = Podgate::start().await;

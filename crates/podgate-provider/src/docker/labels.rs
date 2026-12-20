@@ -17,6 +17,7 @@
 //! | `podgate.tls` | `acme` (default) or `on_demand` |
 //! | `podgate.tls.challenge` | `http-01` (default), `dns-01` or `tls-alpn-01` |
 //! | `podgate.canary` | the app's canary policy, JSON: `revision`, `step_percent`, `interval_secs`, `max_error_permille` |
+//! | `podgate.dial_timeout_secs` | the dial timeout of every `loadbalancer` service of the container, `1..=3600` |
 //! | `podgate.scale_to_zero.idle_secs`, `.wake_timeout_secs` | sleep with no server after an idle period, and how long a request waits for it |
 //! | `podgate.router.<name>.{match,priority,entry_points,chain,service}` | a router; `match` is a matcher as JSON |
 //! | `podgate.middleware.<name>.{type,config}` | a middleware; `config` is JSON |
@@ -70,6 +71,13 @@ const MAX_WAKE_TIMEOUT_SECS: u64 = 3600;
 const HOST_ROUTER: &str = "default";
 
 const MAX_NAME: usize = 63;
+
+/// The longest dial timeout the daemon accepts in a transport.
+const MAX_DIAL_TIMEOUT_SECS: u64 = 3600;
+
+/// The transport that `podgate.dial_timeout_secs` stands for, named by every `loadbalancer`
+/// service of the container.
+const DIAL_TRANSPORT: &str = "dial-timeout";
 
 /// Why a container (allocation, pod) is not used. Each variant has a stable [`code`](Self::code).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -246,6 +254,7 @@ struct Draft {
     tls: Option<TlsMode>,
     challenge: Option<ChallengeKind>,
     canary: Option<Canary>,
+    dial_timeout_secs: Option<u64>,
     idle_secs: Option<u64>,
     wake_timeout_secs: Option<u64>,
     hosts: Option<Vec<Box<str>>>,
@@ -302,6 +311,16 @@ impl Draft {
             ["tls"] => self.tls = Some(tls(key, value)?),
             ["tls", "challenge"] => self.challenge = Some(challenge(key, value)?),
             ["canary"] => self.canary = Some(canary(key, value)?),
+            ["dial_timeout_secs"] => {
+                let secs = seconds(key, value)?;
+                if secs > MAX_DIAL_TIMEOUT_SECS {
+                    return Err(Rejection::invalid(
+                        key,
+                        format!("must be at most {MAX_DIAL_TIMEOUT_SECS} seconds"),
+                    ));
+                }
+                self.dial_timeout_secs = Some(secs);
+            }
             ["scale_to_zero", "idle_secs"] => self.idle_secs = Some(seconds(key, value)?),
             ["scale_to_zero", "wake_timeout_secs"] => {
                 let wake = seconds(key, value)?;
@@ -578,6 +597,38 @@ impl Draft {
         for name in &self.refs.services {
             if !services.iter().any(|service| service.name == *name) {
                 return Err(Rejection::foreign("podgate.service", name));
+            }
+        }
+        if let Some(secs) = self.dial_timeout_secs {
+            let key = "podgate.dial_timeout_secs";
+            if self.transports.contains_key(DIAL_TRANSPORT) {
+                return Err(Rejection::invalid(
+                    key,
+                    format!(
+                        "{DIAL_TRANSPORT:?} is the transport this label creates; name yours differently"
+                    ),
+                ));
+            }
+            let mut any = false;
+            for service in services.iter_mut().filter(|s| &*s.kind == "loadbalancer") {
+                if service.config.contains_key("transport") {
+                    return Err(Rejection::invalid(
+                        key,
+                        format!(
+                            "service {:?} names its own transport; set dial_timeout_secs there instead",
+                            service.name
+                        ),
+                    ));
+                }
+                service
+                    .config
+                    .insert("transport".into(), json!(DIAL_TRANSPORT));
+                any = true;
+            }
+            if any {
+                let mut config = Map::new();
+                config.insert("dial_timeout_secs".into(), json!(secs));
+                self.transports.insert(DIAL_TRANSPORT.to_owned(), config);
             }
         }
         let transports: Vec<Declared> = self
@@ -1347,6 +1398,76 @@ mod test {
                 .expect_err("an invalid canary");
             assert_eq!(rejection.code(), "invalid_label", "{value}");
             assert!(rejection.to_string().contains(why), "{value}: {rejection}");
+        }
+    }
+
+    #[test]
+    fn dial_timeout_label_puts_a_transport_on_every_loadbalancer() {
+        let labels = parsed(&[
+            ("podgate.host", "a.test"),
+            ("podgate.dial_timeout_secs", "1"),
+            (
+                "podgate.service.api.config",
+                r#"{"algorithm":"round_robin"}"#,
+            ),
+            (
+                "podgate.service.split.config",
+                r#"{"type":"weighted","services":[{"service":"api","weight":1}]}"#,
+            ),
+        ])
+        .expect("labels");
+        assert_eq!(labels.definition.transports.len(), 1);
+        let transport = &labels.definition.transports[0];
+        assert_eq!(&*transport.name, "dial-timeout");
+        assert_eq!(transport.config["dial_timeout_secs"], json!(1));
+        let transport_of = |name: &str| {
+            labels
+                .services
+                .iter()
+                .find(|s| &*s.name == name)
+                .and_then(|s| s.config.get("transport").cloned())
+        };
+        assert_eq!(transport_of("web"), Some(json!("dial-timeout")));
+        assert_eq!(transport_of("api"), Some(json!("dial-timeout")));
+        assert_eq!(transport_of("split"), None, "only a loadbalancer dials");
+    }
+
+    #[test]
+    fn invalid_dial_timeout_labels_are_rejected() {
+        let host = ("podgate.host", "a.test");
+        for (pairs, why) in [
+            (vec![host, ("podgate.dial_timeout_secs", "0")], "at least 1"),
+            (
+                vec![host, ("podgate.dial_timeout_secs", "3601")],
+                "at most 3600",
+            ),
+            (
+                vec![host, ("podgate.dial_timeout_secs", "soon")],
+                "whole number",
+            ),
+            (
+                vec![
+                    host,
+                    ("podgate.dial_timeout_secs", "1"),
+                    ("podgate.transport.dial-timeout.config", "{}"),
+                ],
+                "the transport this label creates",
+            ),
+            (
+                vec![
+                    host,
+                    ("podgate.dial_timeout_secs", "1"),
+                    ("podgate.service.web.config", r#"{"transport":"mine"}"#),
+                    ("podgate.transport.mine.config", "{}"),
+                ],
+                "names its own transport",
+            ),
+        ] {
+            let rejection = parsed(&pairs).expect_err("an invalid dial timeout");
+            assert!(
+                rejection.to_string().contains(why),
+                "{pairs:?}: {rejection}"
+            );
         }
     }
 
