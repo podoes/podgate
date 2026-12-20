@@ -397,6 +397,25 @@ async fn tls_challenge_label_reaches_the_app() {
 }
 
 #[tokio::test]
+async fn dial_timeout_label_bounds_the_dial_to_a_stopped_container() {
+    let docker = FakeDocker::start();
+    docker.add(web("quick", "10.4.0.7", "quick.acme.test").label("podgate.dial_timeout_secs", "1"));
+    let mut watcher = Watcher::start(&docker_config(docker.path(), "", "network = \"podgate\""));
+    let state = watcher.wait_ids(&["quick"]).await;
+    let app = app_json(&state, "quick");
+    assert_eq!(
+        app["transports"],
+        json!([{ "name": "dial-timeout", "type": "servers_transport", "dial_timeout_secs": 1 }]),
+        "a connect to a container whose network is gone must fail in a second, not the request timeout"
+    );
+    assert_eq!(
+        app["revisions"][0]["services"][0]["transport"],
+        json!("dial-timeout"),
+        "the service the router uses dials with that transport"
+    );
+}
+
+#[tokio::test]
 async fn a_stopped_labelled_container_keeps_a_sleeping_app() {
     let docker = FakeDocker::start();
     let sleepy = [

@@ -37,7 +37,9 @@ A request with no `retry` in its chain keeps Pingora's own rule: an idempotent r
 
 The next attempt goes to the same revision and service, to a server that the balancer's `PickCx::allows` accepts: available (healthy, not ejected) and not already tried by this request. The balancer's own choice still applies, so a hashing or sticky service falls back to its next server.
 
-When only one server exists, or every other one was tried or is down, a connect error is tried again on a server already tried, after the backoff. A dead reused connection is not: the request ends with the original error.
+When the revision has no such server, a request that no session cookie pinned goes to another `serving` revision of the app (the weighted pick, with the servers already tried excluded), the way it would if its revision had no backend at all. A rolling deploy therefore loses nothing when the last container of the old revision stops before the source drops it. A request pinned by a session cookie stays on its revision.
+
+When only one server exists, or every other one was tried or is down, a connect error is tried again on a server already tried, after the backoff. A dead reused connection is not: the request ends with the original error (another revision is tried first, as above).
 
 Before the attempt starts:
 
