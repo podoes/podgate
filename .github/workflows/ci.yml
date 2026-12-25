@@ -17,7 +17,7 @@ jobs:
     name: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31
       # Pinned: the newest devenv in nixpkgs does not always build.
       - run: nix profile install github:NixOS/nixpkgs/1c872b8c508bbbfebc1b0b74777ff391ce0a574c#devenv
@@ -32,7 +32,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: podoes/prova@v0.1.1
@@ -48,7 +48,7 @@ jobs:
     name: e2e / vm
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - run: scripts/e2e-bins.sh
