@@ -19,6 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # main takes changes only through pull requests, so the card lives on its own branch.
+          ref: social-card
       - uses: podoes/social-card@v1
         with:
           output: .github/social-card.png
