@@ -19,7 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - run: nix profile install nixpkgs#devenv
+      # Pinned: the newest devenv in nixpkgs does not always build.
+      - run: nix profile install github:NixOS/nixpkgs/1c872b8c508bbbfebc1b0b74777ff391ce0a574c#devenv
       - run: devenv shell -- bash scripts/check.sh
 
   e2e-map:
