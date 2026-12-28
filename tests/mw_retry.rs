@@ -1052,6 +1052,68 @@ async fn retry_leaves_a_revision_whose_only_server_hangs() {
     assert!(retries(&podgate).await >= 1);
 }
 
+/// A stopped container's address hangs, and each request sent there holds one of the server's
+/// slots until the dial times out. With the limit at its floor the slots run out at once; the
+/// requests that find none go to the other revision instead of waiting for a server that is gone.
+#[tokio::test]
+async fn a_full_dead_server_does_not_hold_the_requests_of_a_live_revision() {
+    let dir = Dir::new();
+    let file = dir.0.join("limiter.json");
+    std::fs::write(&file, r#"{"default": {"initial_limit": 4}}"#).expect("limiter settings");
+    let file = file.to_str().expect("utf-8 path");
+    let podgate = Arc::new(Podgate::start_with_env(&[("BACKEND_LIMITER_FILE", file)]).await);
+    let chain = [retry(&json!({"attempts": 3}))];
+    let good = Backend::good().await;
+    let (hung, _listener, _held) = blackhole().await;
+    let mut old = revision_on("old", &[hung], 1, "serving");
+    let mut new = revision_on("new", &[good.addr], 1, "serving");
+    for revision in [&mut old, &mut new] {
+        revision["services"][0]["transport"] = json!("t");
+    }
+    let declare = |version, revisions: &[Value]| {
+        let mut declared = with_chain(app("a.test", &["a.test"], revisions), &chain);
+        declared["transports"] =
+            json!([{ "name": "t", "type": "servers_transport", "dial_timeout_secs": 1 }]);
+        snapshot(version, &[declared])
+    };
+    push(&podgate, &declare(1, &[old, new.clone()])).await;
+
+    let mut sent = Vec::new();
+    for _ in 0..80 {
+        let podgate = Arc::clone(&podgate);
+        sent.push(tokio::spawn(async move {
+            let started = Instant::now();
+            (get(&podgate).await, started.elapsed())
+        }));
+        sleep(Duration::from_millis(25)).await;
+    }
+    push(&podgate, &declare(2, &[new])).await;
+
+    let mut answers = Vec::new();
+    for request in sent {
+        answers.push(request.await.expect("request task"));
+    }
+    let failed: Vec<_> = answers
+        .iter()
+        .filter(|(answer, _)| answer.status != 200)
+        .map(|(answer, took)| format!("{} after {took:?}: {}", answer.status, answer.body))
+        .collect();
+    let slowest = answers
+        .iter()
+        .map(|(_, took)| *took)
+        .max()
+        .expect("answers");
+    assert!(
+        failed.is_empty(),
+        "{} of {} failed: {failed:#?}",
+        failed.len(),
+        answers.len()
+    );
+    assert!(
+        slowest < Duration::from_secs(3),
+        "a request waits for one dial timeout at most: {slowest:?}"
+    );
+}
 #[tokio::test]
 async fn retry_dial_timeout_retried_read_timeout_not() {
     let podgate = Podgate::start().await;

@@ -784,13 +784,20 @@ impl ProxyHttp for Gateway {
             return Ok(true);
         }
         let mut attempts = 0;
+        // Servers that had no slot and could not be reached, and the one to try instead.
+        let mut left = Vec::new();
+        let mut instead = None;
         loop {
-            let (selected, lease) = match route::select(
-                &ctx.table,
-                matched,
-                session.req_header(),
-                ctx.forwarded.known_client(),
-            ) {
+            let chosen = match instead.take() {
+                Some(chosen) => Ok(chosen),
+                None => route::select(
+                    &ctx.table,
+                    matched,
+                    session.req_header(),
+                    ctx.forwarded.known_client(),
+                ),
+            };
+            let (selected, lease) = match chosen {
                 Ok(chosen) => chosen,
                 Err(RouteError::NoUpstream) => {
                     let held = self.wake.hold(
@@ -848,8 +855,25 @@ impl ProxyHttp for Gateway {
                     }
                 }
                 if !serves_files {
-                    match self.backends.admit(&ctx.table, &selected).await {
-                        Ok(slot) => ctx.backend = slot,
+                    let mut admitted = self.backends.admit_or_leave(&ctx.table, &selected).await;
+                    if matches!(admitted, Ok(None)) {
+                        left.push(selected.upstream);
+                        instead = route::reselect_any(
+                            &ctx.table,
+                            &selected,
+                            session.req_header(),
+                            ctx.forwarded.known_client(),
+                            &left,
+                        );
+                        if instead.is_some() {
+                            // The next turn takes a tenant slot of its own.
+                            ctx.tenant_slot = None;
+                            continue;
+                        }
+                        admitted = self.backends.admit(&ctx.table, &selected).await.map(Some);
+                    }
+                    match admitted {
+                        Ok(slot) => ctx.backend = slot.unwrap_or_default(),
                         Err(err) => {
                             ctx.capacity_refusal = err.is_capacity_refusal();
                             ctx.access.refused(&err);
@@ -1279,6 +1303,7 @@ impl ProxyHttp for Gateway {
         ctx: &mut Ctx,
         mut e: Box<Error>,
     ) -> Box<Error> {
+        ctx.backend.unreachable();
         if let Some(retry) = self.retry_after(session, ctx, Failure::Connect) {
             e.set_retry(retry);
         }
