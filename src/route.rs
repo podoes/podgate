@@ -209,6 +209,20 @@ pub fn reselect_elsewhere(
     ))
 }
 
+/// Another server for a request that has not been sent and cannot get a slot of `selected`:
+/// [`reselect`], then [`reselect_elsewhere`].
+#[must_use]
+pub fn reselect_any(
+    table: &RoutingTable,
+    selected: &Selected,
+    request: &RequestHeader,
+    client: Option<IpAddr>,
+    tried: &[SocketAddr],
+) -> Option<(Selected, Lease)> {
+    reselect(table, selected, request, client, tried)
+        .or_else(|| reselect_elsewhere(table, selected, request, client, tried))
+}
+
 /// [`matching`] then [`select`]: the whole routing decision for a request with no middleware
 /// chain in between, for tests and tools.
 ///

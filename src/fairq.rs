@@ -46,6 +46,14 @@
 //! weights, and a tenant that was idle starts at the current virtual time instead of with a
 //! credit. Ties go to the older request.
 //!
+//! # A server that cannot be reached
+//!
+//! A request keeps its slot while it dials, so an address that hangs (a container that was just
+//! stopped) runs out of slots, and the requests behind them would wait for a server that is gone.
+//! A failed connect therefore marks the backend until the next one succeeds ([`Slot::unreachable`],
+//! [`Slot::connected`]): while it is marked, a new request that may go elsewhere
+//! ([`Backends::admit_or_leave`]) does not queue, and those already queued leave.
+//!
 //! # Hot path
 //!
 //! With the limit not reached and nobody waiting, admission is one compare-and-swap on the
@@ -68,7 +76,7 @@ mod settings;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::{self, Write as _};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -184,6 +192,8 @@ struct Waiter {
     ticket: u64,
     /// Start tag: the virtual time this request is served from.
     start: u64,
+    /// Whether it leaves when the backend turns out to be unreachable.
+    may_leave: bool,
     grant: oneshot::Sender<Permit>,
 }
 
@@ -226,7 +236,13 @@ impl Queues {
 
     /// Queues a request of `tenant` and returns its ticket, or `None` when the tenant's queue is
     /// full.
-    fn push(&mut self, tenant: &str, weight: u32, grant: oneshot::Sender<Permit>) -> Option<u64> {
+    fn push(
+        &mut self,
+        tenant: &str,
+        weight: u32,
+        may_leave: bool,
+        grant: oneshot::Sender<Permit>,
+    ) -> Option<u64> {
         let cap = self.cap;
         if cap == 0 {
             // No queue: not even an empty one is left behind.
@@ -254,9 +270,26 @@ impl Queues {
         queue.waiters.push_back(Waiter {
             ticket,
             start,
+            may_leave,
             grant,
         });
         Some(ticket)
+    }
+
+    /// Drops every waiter that may leave, which ends its wait, and returns how many.
+    fn release_leavers(&mut self) -> u32 {
+        let mut left = 0;
+        for queue in &mut self.tenants {
+            queue.waiters.retain(|waiter| {
+                left += u32::from(waiter.may_leave);
+                !waiter.may_leave
+            });
+        }
+        self.tenants.retain(|queue| !queue.waiters.is_empty());
+        if self.tenants.is_empty() {
+            self.virtual_time = 0;
+        }
+        left
     }
 
     /// Takes the waiter to serve next: the smallest start tag, the oldest on a tie.
@@ -312,6 +345,8 @@ pub enum Refusal {
     QueueFull,
     /// No slot came free within the wait bound.
     Timeout,
+    /// No slot is free and the backend cannot be reached. Only for a request that may leave.
+    Unreachable,
 }
 
 /// The adaptive limit and the fair queues of one backend.
@@ -332,10 +367,12 @@ pub struct Limiter {
     queue_wait: Duration,
     /// `false`: the limit is [`UNLIMITED`], never updated, and nothing ever queues.
     adaptive: bool,
+    /// The last connect failed.
+    unreachable: AtomicBool,
 }
 
 // 200: the atomics (44 bytes), the estimator and the queues behind their mutexes (72 and 56), the
-// resolved settings (queue wait 16, window 4) and the `adaptive` flag. One per backend address.
+// resolved settings (queue wait 16, window 4) and the two flags. One per backend address.
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<Limiter>() == 200);
 
@@ -378,6 +415,7 @@ impl Limiter {
             window: tunables.window_samples,
             queue_wait: tunables.queue_wait,
             adaptive: tunables.enabled,
+            unreachable: AtomicBool::new(false),
         })
     }
 
@@ -436,6 +474,18 @@ impl Limiter {
         weight: u32,
         max_wait: Duration,
     ) -> Result<Permit, Refusal> {
+        self.enter(tenant, weight, max_wait, false).await
+    }
+
+    /// [`Self::admit`]; with `may_leave` it is [`Refusal::Unreachable`] instead of a wait while
+    /// the backend cannot be reached.
+    async fn enter(
+        self: &Arc<Self>,
+        tenant: &str,
+        weight: u32,
+        max_wait: Duration,
+        may_leave: bool,
+    ) -> Result<Permit, Refusal> {
         if self.queued.load(Ordering::SeqCst) == 0
             && let Some(permit) = self.try_acquire()
         {
@@ -444,10 +494,16 @@ impl Limiter {
         let (grant, mut granted) = oneshot::channel();
         let ticket = {
             let mut queues = self.lock_queues();
-            let ticket = queues.push(tenant, weight, grant).ok_or_else(|| {
-                self.refused.fetch_add(1, Ordering::Relaxed);
-                Refusal::QueueFull
-            })?;
+            // Under the lock `mark_unreachable` empties the queue with, so none slips in after it.
+            if may_leave && self.unreachable.load(Ordering::Relaxed) {
+                return Err(Refusal::Unreachable);
+            }
+            let ticket = queues
+                .push(tenant, weight, may_leave, grant)
+                .ok_or_else(|| {
+                    self.refused.fetch_add(1, Ordering::Relaxed);
+                    Refusal::QueueFull
+                })?;
             self.queued.fetch_add(1, Ordering::SeqCst);
             ticket
         };
@@ -465,9 +521,11 @@ impl Limiter {
                 waiting.armed = false;
                 Ok(permit)
             }
-            // Cannot happen: a waiter's sender is dropped only after sending or when the
-            // request is removed, and we remove it only below.
-            Ok(Err(_)) => Err(Refusal::Timeout),
+            // `mark_unreachable` took it out of the queue and counted it.
+            Ok(Err(_)) => {
+                waiting.armed = false;
+                Err(Refusal::Unreachable)
+            }
             Err(_) => {
                 // A grant may have landed while the timer fired: take it rather than lose it.
                 granted.close();
@@ -507,6 +565,22 @@ impl Limiter {
         }
         // Outside the lock: dropping a permit may dispatch again.
         drop(spare);
+    }
+
+    /// A connect to the backend failed: ends the wait of every request that may leave.
+    fn mark_unreachable(&self) {
+        let mut queues = self.lock_queues();
+        self.unreachable.store(true, Ordering::Relaxed);
+        let left = queues.release_leavers();
+        self.queued.fetch_sub(left, Ordering::SeqCst);
+    }
+
+    /// A connect to the backend succeeded.
+    fn mark_reachable(&self) {
+        // Read first: this runs for every request, and the flag is nearly always clear.
+        if self.unreachable.load(Ordering::Relaxed) {
+            self.unreachable.store(false, Ordering::Relaxed);
+        }
     }
 
     /// Records the upstream latency of one response. Every `window_samples` samples the estimate
@@ -592,8 +666,16 @@ pub struct Slot {
 impl Slot {
     /// Starts the latency timer: the connection to the upstream is ready.
     pub fn connected(&mut self) {
-        if self.permit.is_some() {
+        if let Some(permit) = &self.permit {
+            permit.limiter.mark_reachable();
             self.connected_at = Some(Instant::now());
+        }
+    }
+
+    /// The connection to the upstream could not be made.
+    pub fn unreachable(&self) {
+        if let Some(permit) = &self.permit {
+            permit.limiter.mark_unreachable();
         }
     }
 
@@ -721,18 +803,47 @@ impl Backends {
     /// [`AppError::Saturated`] (`503`, `retry-after: 1`) when the tenant's queue is full or no
     /// slot came free within the wait bound. An app index the table does not know is let through.
     pub async fn admit(&self, table: &RoutingTable, selected: &Selected) -> Result<Slot, AppError> {
+        self.enter(table, selected, false)
+            .await
+            .map_err(|_| AppError::Saturated)
+    }
+
+    /// [`Self::admit`] for a request that another server may take: `Ok(None)` when no slot is
+    /// free and the backend cannot be reached, at once or as soon as that shows.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::admit`].
+    pub async fn admit_or_leave(
+        &self,
+        table: &RoutingTable,
+        selected: &Selected,
+    ) -> Result<Option<Slot>, AppError> {
+        match self.enter(table, selected, true).await {
+            Ok(slot) => Ok(Some(slot)),
+            Err(Refusal::Unreachable) => Ok(None),
+            Err(_) => Err(AppError::Saturated),
+        }
+    }
+
+    async fn enter(
+        &self,
+        table: &RoutingTable,
+        selected: &Selected,
+        may_leave: bool,
+    ) -> Result<Slot, Refusal> {
         let Some(tenant) = table.app(selected.app).map(|app| app.tenant()) else {
             return Ok(Slot::default());
         };
         let weight = table.tenant_weight(tenant).unwrap_or(1);
         let limiter = self.limiter(table, selected.upstream);
-        match limiter.admit(tenant, weight, limiter.queue_wait()).await {
-            Ok(permit) => Ok(Slot {
-                permit: Some(permit),
-                connected_at: None,
-            }),
-            Err(_) => Err(AppError::Saturated),
-        }
+        let permit = limiter
+            .enter(tenant, weight, limiter.queue_wait(), may_leave)
+            .await?;
+        Ok(Slot {
+            permit: Some(permit),
+            connected_at: None,
+        })
     }
 
     /// Prometheus text exposition of every backend's limit, in-flight and queue.
@@ -896,7 +1007,7 @@ mod test {
         for _ in 0..count {
             let (grant, receiver) = oneshot::channel();
             std::mem::forget(receiver);
-            queues.push(tenant, weight, grant).expect("room");
+            queues.push(tenant, weight, false, grant).expect("room");
         }
     }
 
@@ -942,9 +1053,15 @@ mod test {
         let mut queues = Queues::default();
         fill(&mut queues, "a", 1, QUEUE_CAP);
         let (grant, _receiver) = oneshot::channel();
-        assert!(queues.push("a", 1, grant).is_none(), "tenant a is full");
+        assert!(
+            queues.push("a", 1, false, grant).is_none(),
+            "tenant a is full"
+        );
         let (grant, _receiver) = oneshot::channel();
-        assert!(queues.push("b", 1, grant).is_some(), "tenant b is not");
+        assert!(
+            queues.push("b", 1, false, grant).is_some(),
+            "tenant b is not"
+        );
     }
 
     #[test]

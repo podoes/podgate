@@ -316,12 +316,9 @@ pub fn on_upstream_error(
     }
     let request = session.req_header();
     let client = ctx.forwarded.known_client();
-    let mut pick = route::reselect(&table, &selected, request, client, &ctx.retry.tried);
-    if pick.is_none() {
-        // The revision has no other server: a request no session pinned to it may go to
-        // another serving revision, as it would if this one had no backend at all.
-        pick = route::reselect_elsewhere(&table, &selected, request, client, &ctx.retry.tried);
-    }
+    // When the revision has no other server, a request no session pinned to it may go to
+    // another serving revision, as it would if this one had no backend at all.
+    let mut pick = route::reselect_any(&table, &selected, request, client, &ctx.retry.tried);
     if pick.is_none() && failure == Failure::Connect {
         // One server, or every other one tried or down: nothing was sent, so the same server
         // may be asked again after the backoff.
